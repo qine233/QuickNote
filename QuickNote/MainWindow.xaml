@@ -122,12 +122,15 @@
                     MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Grid Margin="14,0,8,0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="22" Height="22" CornerRadius="6"
-                                Background="{StaticResource PrimaryBrush}">
-                            <TextBlock Text="Q" FontSize="11" FontWeight="Bold"
-                                       Foreground="White"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
+                        <!-- Same artwork as the exe and the tray icon, so the
+                             three can never disagree. The source is assigned in
+                             code: a missing resource should cost a logo, not
+                             the window. HighQuality keeps the 256 px art crisp
+                             at 22 logical px. -->
+                        <Image x:Name="LogoMark"
+                               Width="22" Height="22" VerticalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               SnapsToDevicePixels="True" />
                         <TextBlock Text="QuickNote" FontSize="13.5" FontWeight="SemiBold"
                                    Margin="8,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>

@@ -9,10 +9,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>QuickNote</AssemblyName>
     <RootNamespace>QuickNote</RootNamespace>
-    <Version>1.6.1</Version>
+    <Version>1.6.2</Version>
     <Authors>QuickNote</Authors>
     <Description>QuickNote</Description>
-    <ApplicationIcon />
+    <!-- Explorer, Alt-Tab and the tray all read this one frame set;
+         regenerate with tools/make_icon.py. -->
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <!-- WPF does not support trimming; ship a compressed self-contained single file instead -->
     <PublishTrimmed>false</PublishTrimmed>
     <PublishSingleFile>true</PublishSingleFile>
@@ -32,6 +34,12 @@
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <!-- Title bar mark: an embedded WPF resource, so it survives single-file
+       publishing instead of being a loose file next to the exe. -->
+  <ItemGroup>
+    <Resource Include="Assets\app.png" />
   </ItemGroup>
 
   <ItemGroup>

@@ -45,6 +45,7 @@ public partial class MainWindow : Window
         ContentEditor.AddHandler(PreviewMouseLeftButtonDownEvent,
             new MouseButtonEventHandler(Editor_PreviewMouseDown), handledEventsToo: true);
 
+        LoadLogoMark();
         SetupTrayIcon();
         _dockTimer.Tick += DockTimer_Tick;
         _dragArmTimer.Tick += DragArmTimer_Tick;
@@ -1028,9 +1029,15 @@ public partial class MainWindow : Window
             var exePath = Environment.ProcessPath;
             if (!string.IsNullOrEmpty(exePath))
             {
-                var iconHandle = System.Drawing.Icon.ExtractAssociatedIcon(exePath);
-                if (iconHandle != null)
-                    _trayIcon.Icon = iconHandle;
+                // Ask for the frame the tray really draws (16 px at 100 %,
+                // 20 px at 125 %). ExtractAssociatedIcon always hands back a
+                // 32 px copy, which Windows resamples into mush on a scaled
+                // display; the size-aware constructor picks the closest frame
+                // out of app.ico instead.
+                var want = System.Windows.Forms.SystemInformation.SmallIconSize;
+                var frame = LoadTrayIcon(exePath, want) ?? System.Drawing.Icon.ExtractAssociatedIcon(exePath);
+                if (frame != null)
+                    _trayIcon.Icon = frame;
             }
 
             // Without a taskbar button the tray icon is the only handle: a left
@@ -1070,6 +1077,39 @@ public partial class MainWindow : Window
         catch
         {
             // Tray icon may fail in some environments
+        }
+    }
+
+    /// <summary>
+    /// The title bar mark. Assigned in code rather than from XAML so that a
+    /// missing or unreadable resource costs a logo instead of the window.
+    /// </summary>
+    private void LoadLogoMark()
+    {
+        try
+        {
+            LogoMark.Source = new System.Windows.Media.Imaging.BitmapImage(
+                new Uri("pack://application:,,,/QuickNote;component/Assets/app.png"));
+        }
+        catch (Exception)
+        {
+            LogoMark.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    /// <summary>
+    /// The icon frame closest to the tray's own size, taken straight from the
+    /// executable. Null when the file carries no icon at that size.
+    /// </summary>
+    private static System.Drawing.Icon? LoadTrayIcon(string exePath, System.Drawing.Size want)
+    {
+        try
+        {
+            return new System.Drawing.Icon(exePath, want.Width, want.Height);
+        }
+        catch (Exception)
+        {
+            return null;
         }
     }
 
