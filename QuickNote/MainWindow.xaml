@@ -11,6 +11,7 @@
         MinWidth="420" MinHeight="560"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
+        ShowInTaskbar="False"
         AllowsTransparency="True"
         Background="Transparent"
         FontFamily="{StaticResource AppFont}"
@@ -135,8 +136,10 @@
                                 VerticalAlignment="Center">
                         <Button Content="&#xE713;" Style="{StaticResource WindowButton}"
                                 Click="SettingsButton_Click" ToolTip="设置（数据位置）" />
-                        <Button Content="&#xE921;" Style="{StaticResource WindowButton}"
-                                Click="MinimizeButton_Click" ToolTip="最小化" />
+                        <!-- No minimize button: the window has no taskbar entry, so
+                             minimizing would park it somewhere unreachable. The
+                             close button hides to the tray instead (OnStateChanged
+                             covers the OS-level minimize). -->
                         <Button Content="&#xE922;" Style="{StaticResource WindowButton}"
                                 Click="MaximizeButton_Click" ToolTip="最大化" />
                         <Button Content="&#xE8BB;" Style="{StaticResource WindowCloseButton}"

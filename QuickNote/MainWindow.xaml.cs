@@ -92,8 +92,41 @@ public partial class MainWindow : Window
         }
     }
 
-    private void MinimizeButton_Click(object sender, RoutedEventArgs e) =>
-        WindowState = WindowState.Minimized;
+    /// <summary>
+    /// Brings the window back from the tray. With no taskbar button and no
+    /// Alt+Tab entry, the tray icon is the only way in, so this has to work from
+    /// any prior state: hidden, minimized, or behind other windows.
+    /// </summary>
+    private void ShowFromTray()
+    {
+        Show();
+        WindowState = WindowState.Normal;
+
+        // Flashing Topmost is what actually forces the window forward when
+        // Windows refuses Activate() after a tray click; the previous value is
+        // restored so the right-edge dock keeps its own always-on-top state.
+        var wasTopmost = Topmost;
+        Topmost = true;
+        Topmost = wasTopmost;
+
+        Activate();
+    }
+
+    /// <summary>
+    /// A minimized window that is not in the taskbar cannot be clicked back.
+    /// Turn any minimize - Win+M, 显示桌面, or another program asking - into the
+    /// same hide-to-tray that the close button performs.
+    /// </summary>
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+            HideToTray();
+        }
+    }
 
     private void SettingsButton_Click(object sender, RoutedEventArgs e) =>
         _viewModel.OpenSettingsCommand.Execute(null);
@@ -986,7 +1019,9 @@ public partial class MainWindow : Window
         {
             _trayIcon = new System.Windows.Forms.NotifyIcon
             {
-                Text = "QuickNote",
+                // The tray is now the only visible handle for the app, so the
+                // hover text carries the version (NotifyIcon caps this at 63 chars).
+                Text = $"QuickNote {typeof(App).Assembly.GetName().Version?.ToString(3)}",
                 Visible = true,
             };
 
@@ -998,20 +1033,21 @@ public partial class MainWindow : Window
                     _trayIcon.Icon = iconHandle;
             }
 
-            _trayIcon.DoubleClick += (_, _) =>
+            // Without a taskbar button the tray icon is the only handle: a left
+            // click toggles the window, the right button still opens the menu.
+            _trayIcon.MouseClick += (_, me) =>
             {
-                Show();
-                WindowState = WindowState.Normal;
-                Activate();
+                if (me.Button != System.Windows.Forms.MouseButtons.Left)
+                    return;
+
+                if (IsVisible)
+                    HideToTray();
+                else
+                    ShowFromTray();
             };
 
             var menu = new System.Windows.Forms.ContextMenuStrip();
-            menu.Items.Add("显示窗口", null, (_, _) =>
-            {
-                Show();
-                WindowState = WindowState.Normal;
-                Activate();
-            });
+            menu.Items.Add("显示窗口", null, (_, _) => ShowFromTray());
             var dockItem = new System.Windows.Forms.ToolStripMenuItem("右侧贴边（鼠标靠近弹出）")
             {
                 CheckOnClick = true,
@@ -1020,9 +1056,7 @@ public partial class MainWindow : Window
             menu.Items.Add(dockItem);
             menu.Items.Add("数据位置…", null, (_, _) =>
             {
-                Show();
-                WindowState = WindowState.Normal;
-                Activate();
+                ShowFromTray();
                 _viewModel.OpenSettingsCommand.Execute(null);
             });
             menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
