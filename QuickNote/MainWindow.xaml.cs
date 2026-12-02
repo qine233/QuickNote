@@ -1014,6 +1014,9 @@ public partial class MainWindow : Window
 
     private System.Windows.Forms.NotifyIcon? _trayIcon;
 
+    /// <summary>Backs the tray icon's stream; see <see cref="LoadTrayIcon"/>.</summary>
+    private static System.IO.MemoryStream? _trayIconData;
+
     private void SetupTrayIcon()
     {
         try
@@ -1026,19 +1029,17 @@ public partial class MainWindow : Window
                 Visible = true,
             };
 
-            var exePath = Environment.ProcessPath;
-            if (!string.IsNullOrEmpty(exePath))
-            {
-                // Ask for the frame the tray really draws (16 px at 100 %,
-                // 20 px at 125 %). ExtractAssociatedIcon always hands back a
-                // 32 px copy, which Windows resamples into mush on a scaled
-                // display; the size-aware constructor picks the closest frame
-                // out of app.ico instead.
-                var want = System.Windows.Forms.SystemInformation.SmallIconSize;
-                var frame = LoadTrayIcon(exePath, want) ?? System.Drawing.Icon.ExtractAssociatedIcon(exePath);
-                if (frame != null)
-                    _trayIcon.Icon = frame;
-            }
+            // The frame the tray actually draws (16 px at 100 %, 20 px at 125 %),
+            // taken from the embedded .ico. Not from the exe: Icon(path, w, h)
+            // parses ICO bytes, so pointed at a PE it hands back a black square,
+            // and ExtractAssociatedIcon always returns the 32 px copy that
+            // Windows then resamples into mush on a scaled display.
+            var want = System.Windows.Forms.SystemInformation.SmallIconSize;
+            var frame = LoadTrayIcon(want);
+            if (frame == null && !string.IsNullOrEmpty(Environment.ProcessPath))
+                frame = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath);
+            if (frame != null)
+                _trayIcon.Icon = frame;
 
             // Without a taskbar button the tray icon is the only handle: a left
             // click toggles the window, the right button still opens the menu.
@@ -1098,14 +1099,26 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// The icon frame closest to the tray's own size, taken straight from the
-    /// executable. Null when the file carries no icon at that size.
+    /// The tray icon, read out of the embedded .ico at the size the shell asks
+    /// for. Null when the resource is missing, so the caller can fall back.
     /// </summary>
-    private static System.Drawing.Icon? LoadTrayIcon(string exePath, System.Drawing.Size want)
+    private static System.Drawing.Icon? LoadTrayIcon(System.Drawing.Size want)
     {
         try
         {
-            return new System.Drawing.Icon(exePath, want.Width, want.Height);
+            var info = Application.GetResourceStream(
+                new Uri("pack://application:,,,/QuickNote;component/Assets/app.ico"));
+            if (info?.Stream == null)
+                return null;
+
+            // Icon(Stream) keeps reading from its stream for the whole life of
+            // the icon, so the copy is deliberately kept alive and undisposed.
+            var data = new System.IO.MemoryStream();
+            info.Stream.CopyTo(data);
+            info.Stream.Dispose();
+            data.Position = 0;
+            _trayIconData = data;
+            return new System.Drawing.Icon(data, want.Width, want.Height);
         }
         catch (Exception)
         {

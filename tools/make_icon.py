@@ -13,7 +13,6 @@ Re-run after changing any number below; the .ico is a build product.
 """
 
 import argparse
-import io
 import struct
 import sys
 from pathlib import Path
@@ -123,38 +122,36 @@ def render(variant: str, size: int) -> Image.Image:
     return canvas.resize((size, size), Image.LANCZOS)
 
 
-def png_bytes(img: Image.Image) -> bytes:
-    buf = io.BytesIO()
-    img.save(buf, "PNG", optimize=True)
-    return buf.getvalue()
-
-
 def bmp_entry(img: Image.Image) -> bytes:
     """32 bit BGRA DIB with an all-zero AND mask, rows bottom-up."""
     w, h = img.size
-    rgba = img.convert("RGBA")
+    raw = img.convert("RGBA").tobytes()
     pixels = bytearray()
     for y in range(h - 1, -1, -1):
-        for x in range(w):
-            r, g, b, a = rgba.getpixel((x, y))
-            pixels += bytes((b, g, r, a))
+        row = bytearray(raw[y * w * 4:(y + 1) * w * 4])
+        row[0::4], row[2::4] = bytes(row[2::4]), bytes(row[0::4])  # RGBA -> BGRA
+        pixels += row
     mask_row = b"\x00" * (((w + 31) // 32) * 4)
     header = struct.pack("<IiiHHIIiiII", 40, w, h * 2, 1, 32, 0, len(pixels), 0, 0, 0, 0)
     return header + bytes(pixels) + mask_row * h
 
 
-def write_ico(path: Path, png256: Image.Image, bmp_sizes) -> None:
-    """Small frames as BMP (readable everywhere), 256 as PNG (stays compact)."""
-    images = [(img, "bmp") for img in bmp_sizes] + [(png256, "png")]
-    entries, payloads = [], []
+def write_ico(path: Path, sizes) -> None:
+    """Every frame as a plain 32 bit BMP.
+
+    PNG-compressed entries are smaller, but the toolchain does not agree on
+    them: the compiler that copies the .ico into the exe, Explorer and GDI+
+    each parse them differently, and the result on Windows was an icon showing
+    only one corner. Uncompressed costs ~290 KB in the exe and is understood
+    everywhere.
+    """
+    images = [bmp_entry(render("a", n)) for n in sizes]
     offset = 6 + 16 * len(images)
-    for img, kind in images:
-        data = bmp_entry(img) if kind == "bmp" else png_bytes(img)
-        w, h = img.size
-        entries.append(struct.pack("<BBBBHHII", w % 256, h % 256, 0, 0, 1, 32, len(data), offset))
-        payloads.append(data)
+    entries = []
+    for edge, data in zip(sizes, images):
+        entries.append(struct.pack("<BBBBHHII", edge % 256, edge % 256, 0, 0, 1, 32, len(data), offset))
         offset += len(data)
-    path.write_bytes(struct.pack("<HHH", 0, 1, len(images)) + b"".join(entries) + b"".join(payloads))
+    path.write_bytes(struct.pack("<HHH", 0, 1, len(images)) + b"".join(entries) + b"".join(images))
 
 
 def preview(icon: Image.Image, out: Path) -> None:
@@ -179,11 +176,7 @@ def main() -> None:
     args = ap.parse_args()
 
     OUT_ICO.parent.mkdir(parents=True, exist_ok=True)
-    write_ico(
-        OUT_ICO,
-        png256=render("a", 256),
-        bmp_sizes=[render("a", n) for n in (16, 24, 32, 48)],
-    )
+    write_ico(OUT_ICO, sizes=(16, 24, 32, 48, 256))
     print(f"wrote {OUT_ICO} ({OUT_ICO.stat().st_size} bytes)")
 
     # The title bar draws the mark at 22 logical px, which is 27-33 device px:

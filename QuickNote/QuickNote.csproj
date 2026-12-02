@@ -9,11 +9,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>QuickNote</AssemblyName>
     <RootNamespace>QuickNote</RootNamespace>
-    <Version>1.6.2</Version>
+    <Version>1.6.3</Version>
     <Authors>QuickNote</Authors>
     <Description>QuickNote</Description>
-    <!-- Explorer, Alt-Tab and the tray all read this one frame set;
-         regenerate with tools/make_icon.py. -->
+    <!-- Explorer, Alt-Tab and shortcuts read the icon copied into the exe.
+         Every frame is plain BMP: PNG-compressed ICO entries survive the build
+         but Windows paints them as garbage. Regenerate with tools/make_icon.py. -->
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <!-- WPF does not support trimming; ship a compressed self-contained single file instead -->
     <PublishTrimmed>false</PublishTrimmed>
@@ -36,10 +37,12 @@
     <Using Remove="System.Drawing" />
   </ItemGroup>
 
-  <!-- Title bar mark: an embedded WPF resource, so it survives single-file
-       publishing instead of being a loose file next to the exe. -->
+  <!-- Title bar mark and tray icon: embedded WPF resources, so they survive
+       single-file publishing instead of being loose files next to the exe.
+       The tray reads the .ico itself rather than the exe's copy. -->
   <ItemGroup>
     <Resource Include="Assets\app.png" />
+    <Resource Include="Assets\app.ico" />
   </ItemGroup>
 
   <ItemGroup>
