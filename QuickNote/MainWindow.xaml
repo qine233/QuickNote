@@ -180,6 +180,10 @@
                         <Button Content="&#xE77F;" Style="{StaticResource IconButton}"
                                 Command="{Binding OpenClipboardCommand}"
                                 ToolTip="剪切板历史（只记本软件复制的内容，最近 20 条）" />
+                        <Button Content="&#xE74C;" Style="{StaticResource IconButton}"
+                                Command="{Binding CleanupDuplicatesCommand}"
+                                Margin="2,0,0,0"
+                                ToolTip="清理重复话术（同一分类里正文相同的分组，每组保留最近修改的一条）" />
                         <Button Content="&#xE896;" Style="{StaticResource IconButton}"
                                 Command="{Binding ImportCommand}"
                                 Margin="2,0,0,0" ToolTip="导入话术" />

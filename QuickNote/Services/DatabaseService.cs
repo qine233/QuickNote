@@ -545,6 +545,69 @@ public class DatabaseService : IDisposable
         }
     }
 
+    // ─── Safety backups ─────────────────────────────────────────────────
+
+    /// <summary>How many automatic backups the folder keeps, newest first.</summary>
+    private const int BackupsToKeep = 5;
+
+    /// <summary>
+    /// A consistent copy of just the database, taken before a bulk edit.
+    /// Returns the file it wrote, or null when the copy failed - the caller
+    /// must treat null as "do not touch the data".
+    /// </summary>
+    public string? CreateSafetyBackup()
+    {
+        var directory = Path.Combine(AppDataDir, "backups");
+        var target = Path.Combine(directory, $"scripts-{DateTime.Now:yyyyMMdd-HHmmss}.db");
+
+        try
+        {
+            Directory.CreateDirectory(directory);
+
+            using var cmd = CreateCommand();
+            // Same reason as CopyTo: a plain file copy of a WAL database can
+            // miss the newest commits, VACUUM INTO cannot.
+            cmd.CommandText = "VACUUM INTO $path";
+            cmd.Parameters.AddWithValue("$path", target);
+            cmd.ExecuteNonQuery();
+        }
+        catch (Exception)
+        {
+            // A failed VACUUM can leave a partial file; drop it so the folder
+            // never suggests a backup that is not one.
+            try
+            {
+                if (File.Exists(target))
+                    File.Delete(target);
+            }
+            catch (IOException)
+            {
+            }
+
+            return null;
+        }
+
+        PruneBackups(directory);
+        return target;
+    }
+
+    private static void PruneBackups(string directory)
+    {
+        try
+        {
+            var old = Directory.GetFiles(directory, "scripts-*.db")
+                .OrderByDescending(File.GetLastWriteTimeUtc)
+                .Skip(BackupsToKeep);
+
+            foreach (var path in old)
+                File.Delete(path);
+        }
+        catch (Exception)
+        {
+            // Housekeeping only: a folder with an extra backup is not a failure.
+        }
+    }
+
     // ─── CRUD ───────────────────────────────────────────────────────────
 
     public List<Script> GetAllScripts()
@@ -726,6 +789,24 @@ public class DatabaseService : IDisposable
                 RemoveImage(img);
         }
 
+        using (var cmd = CreateCommand())
+        {
+            cmd.CommandText = "DELETE FROM Scripts WHERE Id = $id";
+            cmd.Parameters.AddWithValue("$id", id);
+            cmd.ExecuteNonQuery();
+        }
+
+        RemoveSearchRow(id);
+    }
+
+    /// <summary>
+    /// Deletes the row and its search entry, but leaves its image files alone.
+    /// Used by the duplicate cleanup: two "duplicates" can carry different
+    /// pictures, and unlike a normal delete this one is bulk and must stay
+    /// reversible. The files cost nothing to keep.
+    /// </summary>
+    public void DeleteScriptKeepingImages(long id)
+    {
         using (var cmd = CreateCommand())
         {
             cmd.CommandText = "DELETE FROM Scripts WHERE Id = $id";

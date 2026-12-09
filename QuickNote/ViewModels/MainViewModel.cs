@@ -231,6 +231,9 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     public ICommand CancelEditCommand { get; }
     public ICommand ExportCommand { get; }
     public ICommand ImportCommand { get; }
+
+    /// <summary>Finds same-text scripts inside a category and removes all but the newest.</summary>
+    public ICommand CleanupDuplicatesCommand { get; }
     public ICommand AddCategoryCommand { get; }
     public ICommand RefreshCommand { get; }
     public ICommand OpenClipboardCommand { get; }
@@ -261,6 +264,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         DeleteScriptCommand = new RelayCommand(obj => DeleteScript(obj as Script));
         CancelEditCommand = new RelayCommand(CancelEdit);
         ExportCommand = new RelayCommand(Export);
+        CleanupDuplicatesCommand = new RelayCommand(_ => CleanupDuplicates());
         ImportCommand = new RelayCommand(Import);
         AddCategoryCommand = new RelayCommand(AddCategory);
         RefreshCommand = new RelayCommand(_ => RefreshAll());
@@ -1111,6 +1115,79 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
                 MessageBox.Show($"导出失败：{ex.Message}", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
+    }
+
+    /// <summary>
+    /// Removes same-text scripts inside a category, keeping the newest member
+    /// of every group.
+    ///
+    /// Deliberately conservative: the database is copied into backups/ before
+    /// anything is deleted and the delete is refused when that copy fails, the
+    /// rows go in one transaction, and the image files are never touched - two
+    /// "duplicates" can carry different pictures, and a missing picture cannot
+    /// be recovered from a database backup.
+    /// </summary>
+    private void CleanupDuplicates()
+    {
+        if (IsEditing || IsImporting)
+        {
+            ShowToast("先完成当前编辑或导入，再清理重复");
+            return;
+        }
+
+        List<DuplicateGroup> groups;
+        try
+        {
+            groups = DuplicateScripts.Find(_db.GetAllScripts());
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"读取话术失败：{ex.Message}", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        if (groups.Count == 0)
+        {
+            ShowToast("没有发现重复话术");
+            return;
+        }
+
+        var dialog = new Views.DuplicateCleanupDialog(groups)
+        {
+            Owner = Application.Current.MainWindow,
+        };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        var backup = _db.CreateSafetyBackup();
+        if (backup == null)
+        {
+            MessageBox.Show(
+                "备份数据库失败，这次没有删除任何内容。\n如果数据在共享盘上，先确认文件夹有写权限，或者把「数据位置」换到本地再试。",
+                "未删除", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var ids = groups.SelectMany(g => g.Extra).Select(s => s.Id).ToList();
+        try
+        {
+            _db.RunInTransaction(() =>
+            {
+                foreach (var id in ids)
+                    _db.DeleteScriptKeepingImages(id);
+            });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"删除失败：{ex.Message}\n删除前的备份在：{backup}", "错误",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+            RefreshAll();
+            return;
+        }
+
+        App.AppendRunInfo($"重复清理: 删除 {ids.Count} 条, 备份 {backup}");
+        ShowToast($"已删除 {ids.Count} 条重复话术，图片文件都还在 images/");
+        RefreshAll();
     }
 
     private bool _isImporting;
