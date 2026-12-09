@@ -121,6 +121,23 @@ public partial class App : Application
     private static string Describe(Exception? error) =>
         error == null ? "未知错误" : $"{error.GetType().Name}: {error.Message}";
 
+    /// <summary>
+    /// Adds one line to this run's info file, for work that happens after
+    /// start-up. Same rule as WriteRunInfo: diagnostics never break the app
+    /// they are describing.
+    /// </summary>
+    public static void AppendRunInfo(string line)
+    {
+        try
+        {
+            Directory.CreateDirectory(LogDirectory);
+            File.AppendAllText(RunInfoPath, line + Environment.NewLine, Encoding.UTF8);
+        }
+        catch
+        {
+        }
+    }
+
     private static string VersionText =>
         typeof(App).Assembly.GetName().Version?.ToString(3) ?? "未知版本";
 

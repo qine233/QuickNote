@@ -35,6 +35,14 @@ public static class RichClipboardService
     {
         public int ImageCount { get; init; }
         public int MissingImageCount { get; init; }
+
+        /// <summary>
+        /// Images that are on disk but in a format nothing here can decode
+        /// (HEIC, AVIF). They travel as a file reference only, so some hosts
+        /// will not show them - worth telling the user about.
+        /// </summary>
+        public int UndecodableImageCount { get; init; }
+
         public bool HasText { get; init; }
 
         /// <summary>Text that went on the clipboard as CF_UNICODETEXT.</summary>
@@ -121,6 +129,15 @@ public static class RichClipboardService
         }
 
         var missingImageCount = segments.Count(s => s.IsImage) - imagePaths.Count;
+
+        // WebP is converted to PNG when a script is saved, so anything left
+        // here in a format we cannot decode is HEIC/AVIF - those stay as
+        // authored because decoding them needs an optional Windows extension.
+        // A file reference is all they can travel with, and some hosts refuse
+        // it, so the copy result says so rather than looking complete.
+        var undecodableImageCount = imagePaths.Count(
+            path => ImageNormalize.MayNotPaste(ImageNormalize.DetectFile(path)));
+
         var plainText = string.Join("\n", texts);
         var hasText = !string.IsNullOrWhiteSpace(plainText);
 
@@ -167,6 +184,7 @@ public static class RichClipboardService
         {
             ImageCount = imagePaths.Count,
             MissingImageCount = missingImageCount,
+            UndecodableImageCount = undecodableImageCount,
             HasText = hasText,
             PlainText = hasText ? plainText : "",
             CopiedSegments = imagePaths.Count > 0 ? ToSegments(blocks) : [],
@@ -438,8 +456,10 @@ public static class RichClipboardService
         }
         catch
         {
-            // WebP and other codecs System.Drawing cannot decode stay out of
-            // the RTF; CF_HTML still references the file directly.
+            // HEIC, AVIF and anything else System.Drawing cannot decode stay
+            // out of the RTF; CF_HTML still references the file directly.
+            // WebP used to land here too - it is converted to PNG when the
+            // script is saved now, so it reaches the clipboard as PNG.
             return null;
         }
 

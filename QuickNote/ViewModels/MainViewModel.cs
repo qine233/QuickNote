@@ -287,6 +287,65 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         };
         _refreshTimer.Tick += (_, _) => CheckForExternalChanges();
         _refreshTimer.Start();
+
+        StartImageSweep();
+    }
+
+    // ─── Stored image format sweep ──────────────────────────────────────
+
+    private DispatcherTimer? _imageSweep;
+    private int _sweepChanged;
+
+    /// <summary>
+    /// Convert the WebP pictures that were stored before images were identified
+    /// by content, and fix the files the old extension-based store mislabelled.
+    ///
+    /// It runs in small batches at application idle rather than in the
+    /// constructor: on a shared network folder the sweep has to open every
+    /// file, and that must neither delay the first paint nor freeze the list
+    /// while someone is typing.
+    /// </summary>
+    private void StartImageSweep()
+    {
+        _imageSweep = new DispatcherTimer(DispatcherPriority.ApplicationIdle)
+        {
+            Interval = TimeSpan.FromMilliseconds(120),
+        };
+        _imageSweep.Tick += (_, _) =>
+        {
+            try
+            {
+                var done = _db.SweepStoredImages(64, out var changed);
+                _sweepChanged += changed;
+                if (!done)
+                    return;
+
+                StopImageSweep();
+                if (_sweepChanged == 0)
+                    return;
+
+                App.AppendRunInfo($"images: 转成 PNG / 改名 {_sweepChanged} 张");
+                ShowToast($"已把 {_sweepChanged} 张图片转成 PNG，现在粘贴到任何软件都能带上图");
+
+                // Renamed references are picked up by the existing poller,
+                // which waits until no editor is open instead of pulling the
+                // list out from under a half-finished edit.
+                _dataVersion = -1;
+            }
+            catch (Exception)
+            {
+                // A sweep that cannot finish is not worth repeating, and never
+                // worth an error dialog.
+                StopImageSweep();
+            }
+        };
+        _imageSweep.Start();
+    }
+
+    private void StopImageSweep()
+    {
+        _imageSweep?.Stop();
+        _imageSweep = null;
     }
 
     private readonly DispatcherTimer _refreshTimer;
@@ -480,7 +539,10 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
             var lost = result.MissingImageCount > 0
                 ? $"，{result.MissingImageCount} 张图片文件已丢失"
                 : "";
-            ShowToast($"已复制「{name}」（{what}{lost}）");
+            var odd = result.UndecodableImageCount > 0
+                ? $"，{result.UndecodableImageCount} 张是 HEIC/AVIF，部分软件可能收不到"
+                : "";
+            ShowToast($"已复制「{name}」（{what}{lost}{odd}）");
         }
         catch (Exception ex)
         {
@@ -1351,6 +1413,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     public void Dispose()
     {
         _refreshTimer?.Stop();
+        StopImageSweep();
         _indexCts?.Cancel();
         _db?.Dispose();
     }

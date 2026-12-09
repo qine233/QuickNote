@@ -856,14 +856,26 @@ public class DatabaseService : IDisposable
 
     /// <summary>
     /// Copy an image file into the images directory and return its stored filename.
+    ///
+    /// The stored name is decided from the bytes, not from the source name, and
+    /// WebP is converted to PNG on the way in: the RTF and CF_DIB halves of a
+    /// paste are produced with System.Drawing, which has no WebP codec, so a
+    /// WebP kept as-is would reach WeChat and QQ without its picture.
     /// </summary>
     public string StoreImage(string sourcePath)
     {
-        var ext = Path.GetExtension(sourcePath).ToLowerInvariant();
-        if (ext is not (".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp" or ".webp"))
-            ext = ".png";
+        var kind = ImageNormalize.DetectFile(sourcePath);
 
-        var fileName = $"{Guid.NewGuid()}{ext}";
+        if (ImageNormalize.NeedsPng(kind))
+        {
+            var converted = StoreAsPng(sourcePath);
+            if (converted != null)
+                return converted;
+            // Skia could not decode it after all: keeping the original bytes
+            // still lets CF_HTML and CF_HDROP carry the picture.
+        }
+
+        var fileName = $"{Guid.NewGuid()}{ImageNormalize.ExtensionOf(kind, sourcePath)}";
         var destPath = Path.Combine(ImagesDir, fileName);
         File.Copy(sourcePath, destPath, overwrite: true);
         return fileName;
@@ -874,14 +886,236 @@ public class DatabaseService : IDisposable
     /// </summary>
     public string StoreImageFromBase64(string base64, string originalExt)
     {
-        var ext = originalExt.ToLowerInvariant();
-        if (ext is not (".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp" or ".webp"))
-            ext = ".png";
+        var bytes = Convert.FromBase64String(base64);
+        var kind = ImageNormalize.Detect(Head(bytes));
 
-        var fileName = $"{Guid.NewGuid()}{ext}";
-        var destPath = Path.Combine(ImagesDir, fileName);
-        File.WriteAllBytes(destPath, Convert.FromBase64String(base64));
+        if (ImageNormalize.NeedsPng(kind))
+        {
+            using var input = new MemoryStream(bytes);
+            var converted = StoreAsPng(input);
+            if (converted != null)
+                return converted;
+        }
+
+        var fileName = $"{Guid.NewGuid()}{ImageNormalize.ExtensionOf(kind, originalExt)}";
+        File.WriteAllBytes(Path.Combine(ImagesDir, fileName), bytes);
         return fileName;
+    }
+
+    private static byte[] Head(byte[] content)
+    {
+        if (content.Length <= ImageNormalize.HeaderSize)
+            return content;
+
+        var head = new byte[ImageNormalize.HeaderSize];
+        Array.Copy(content, head, head.Length);
+        return head;
+    }
+
+    /// <summary>
+    /// Decode a WebP and store it as PNG. Null when the decoder fails, in which
+    /// case the caller keeps the original bytes.
+    /// </summary>
+    private string? StoreAsPng(string sourcePath)
+    {
+        var fileName = $"{Guid.NewGuid()}.png";
+        var destPath = Path.Combine(ImagesDir, fileName);
+
+        if (TryWritePng(sourcePath, destPath))
+            return fileName;
+
+        TryDeleteImage(destPath);
+        return null;
+    }
+
+    private string? StoreAsPng(Stream input)
+    {
+        var fileName = $"{Guid.NewGuid()}.png";
+        var destPath = Path.Combine(ImagesDir, fileName);
+
+        try
+        {
+            using var output = File.Create(destPath);
+            if (ImageNormalize.TryToPng(input, output))
+                return fileName;
+        }
+        catch (Exception)
+        {
+            // fall through to the cleanup below
+        }
+
+        TryDeleteImage(destPath);
+        return null;
+    }
+
+    private static bool TryWritePng(string sourcePath, string targetPath)
+    {
+        // Always through a temporary file: sweeping rewrites a .png over a file
+        // that is itself named .png, and opening the target directly would
+        // truncate the bytes being decoded.
+        var temp = targetPath + ".tmp";
+
+        try
+        {
+            using (var input = File.OpenRead(sourcePath))
+            using (var output = File.Create(temp))
+            {
+                if (!ImageNormalize.TryToPng(input, output))
+                    return false;
+            }
+
+            File.Move(temp, targetPath, overwrite: true);
+            return true;
+        }
+        catch (Exception)
+        {
+            TryDeleteImage(temp);
+            return false;
+        }
+    }
+
+    private static void TryDeleteImage(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception)
+        {
+            // A half-written leftover is picked up again by the next sweep.
+        }
+    }
+
+    // ─── Sweep of images stored before the format check ────────────────
+
+    // Chunked because on a shared network folder every file costs a round
+    // trip, and the caller runs this on the UI thread between keystrokes.
+    private Queue<string>? _sweepQueue;
+
+    /// <summary>
+    /// Look at up to <paramref name="files"/> stored images: rewrite WebP as
+    /// PNG, and give a file whose name lies about its format (a .png holding
+    /// HEIC, which the old extension-based StoreImage produced) an honest name.
+    /// Returns true once the folder has been walked completely.
+    /// </summary>
+    public bool SweepStoredImages(int files, out int changed)
+    {
+        changed = 0;
+        _sweepQueue ??= new Queue<string>(ListImages());
+
+        var moved = 0;
+        while (_sweepQueue.Count > 0 && moved < files)
+        {
+            if (SweepOneImage(_sweepQueue.Dequeue()))
+                changed++;
+            moved++;
+        }
+
+        return _sweepQueue.Count == 0;
+    }
+
+    private static string[] ListImages()
+    {
+        try
+        {
+            return Directory.GetFiles(ImagesDir);
+        }
+        catch (Exception)
+        {
+            return Array.Empty<string>();
+        }
+    }
+
+    private bool SweepOneImage(string path)
+    {
+        var name = Path.GetFileName(path);
+
+        // Left over from a conversion that was interrupted. Nothing references
+        // it, and converting it would invent an image no script points at.
+        if (name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var kind = ImageNormalize.DetectFile(path);
+
+        if (ImageNormalize.NeedsPng(kind))
+        {
+            // A .png that is really WebP keeps its name: after the rewrite the
+            // bytes match it, so no reference has to move. Anything else gets a
+            // new file, and the references follow only once the old file is
+            // gone - otherwise a failed delete would leave the sweep converting
+            // the same WebP into a second PNG on every start.
+            var keepsName = name.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
+            var target = keepsName ? path : Path.Combine(ImagesDir, $"{Guid.NewGuid()}.png");
+
+            if (!TryWritePng(path, target))
+                return false;
+
+            if (keepsName)
+                return true;
+
+            try
+            {
+                File.Delete(path);
+            }
+            catch (Exception)
+            {
+                TryDeleteImage(target);
+                return false;
+            }
+
+            RenameImageReferences(name, Path.GetFileName(target));
+            return true;
+        }
+
+        // HEIC and AVIF stay as they are - decoding them needs an extension
+        // from the Store, which is not something to assume. But a HEIC filed
+        // under .png is renamed, so the paste warning can tell it apart from a
+        // genuinely broken PNG.
+        if (kind is ImageKind.Heif or ImageKind.Avif)
+        {
+            var ext = Path.GetExtension(name).ToLowerInvariant();
+            var acceptable = kind == ImageKind.Heif ? new[] { ".heic", ".heif" } : new[] { ".avif" };
+            if (acceptable.Contains(ext))
+                return false;
+
+            var target = Path.ChangeExtension(name, null) + ImageNormalize.ExtensionOf(kind);
+            try
+            {
+                File.Move(path, Path.Combine(ImagesDir, target));
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+
+            RenameImageReferences(name, target);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Point every script and history row at a renamed image. Stored names are
+    /// GUIDs, so REPLACE cannot touch anything else in the JSON, and doing it
+    /// in SQL keeps the rewrite and the row update in one statement.
+    /// </summary>
+    private void RenameImageReferences(string oldName, string newName)
+    {
+        using var cmd = CreateCommand();
+        cmd.CommandText = """
+            UPDATE Scripts
+               SET ImagePaths = REPLACE(ImagePaths, $old, $new),
+                   Segments   = REPLACE(Segments,   $old, $new)
+             WHERE ImagePaths LIKE $like OR Segments LIKE $like;
+            UPDATE ClipboardHistory
+               SET Segments = REPLACE(Segments, $old, $new)
+             WHERE Segments LIKE $like;
+            """;
+        cmd.Parameters.AddWithValue("$old", oldName);
+        cmd.Parameters.AddWithValue("$new", newName);
+        cmd.Parameters.AddWithValue("$like", $"%{oldName}%");
+        cmd.ExecuteNonQuery();
     }
 
     /// <summary>

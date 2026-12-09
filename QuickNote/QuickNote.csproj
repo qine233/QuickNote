@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>QuickNote</AssemblyName>
     <RootNamespace>QuickNote</RootNamespace>
-    <Version>1.6.3</Version>
+    <Version>1.7.0</Version>
     <Authors>QuickNote</Authors>
     <Description>QuickNote</Description>
     <!-- Explorer, Alt-Tab and shortcuts read the icon copied into the exe.
@@ -49,6 +49,11 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.0" />
     <PackageReference Include="System.Drawing.Common" Version="8.0.0" />
     <PackageReference Include="System.Text.Json" Version="8.0.5" />
+    <!-- Only used as a decoder: System.Drawing has no WebP codec, so a WebP
+         picture would otherwise reach the RTF and CF_DIB halves of a paste
+         empty. SkiaSharp is MIT and brings libSkiaSharp with it, which the
+         self-contained single file bundles (~10 MB). -->
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
   </ItemGroup>
 
 </Project>
