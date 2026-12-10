@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>QuickNote</AssemblyName>
     <RootNamespace>QuickNote</RootNamespace>
-    <Version>1.8.0</Version>
+    <Version>1.8.1</Version>
     <Authors>QuickNote</Authors>
     <Description>QuickNote</Description>
     <!-- Explorer, Alt-Tab and shortcuts read the icon copied into the exe.

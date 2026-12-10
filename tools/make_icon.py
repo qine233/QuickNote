@@ -99,7 +99,15 @@ def chip(canvas, draw, *, glyph: bool) -> None:
 
 
 def render(variant: str, size: int) -> Image.Image:
-    canvas = Image.new("RGBA", (size * SS, size * SS), (0, 0, 0, 0))
+    """Draw once in the 1024 design space, then resample to `size`.
+
+    The canvas is always D*SS on purpose. It used to be size*SS while the
+    coordinates stayed in design units, which meant every frame smaller than
+    1024 only received the top-left corner of the artwork - and the 16/24/32
+    frames, where the tile radius exceeded the canvas, came out completely
+    transparent. That is a black tray icon and a one-corner Explorer icon.
+    """
+    canvas = Image.new("RGBA", (D * SS, D * SS), (0, 0, 0, 0))
     draw = ImageDraw.Draw(canvas)
 
     if variant == "a":  # full: script lines + image chip
@@ -123,17 +131,74 @@ def render(variant: str, size: int) -> Image.Image:
 
 
 def bmp_entry(img: Image.Image) -> bytes:
-    """32 bit BGRA DIB with an all-zero AND mask, rows bottom-up."""
+    """32 bit BGRA DIB with an AND mask, rows bottom-up.
+
+    The mask is not decoration: a 32 bit icon carries transparency twice, in
+    the alpha channel and in this 1-bit mask, and the renderers that predate
+    alpha (or that are handed the icon by the shell) read the mask. An all-zero
+    mask claims "every pixel is opaque", so a transparent corner becomes a black
+    one. Bit set = transparent, rows padded to 32 bits, bottom row first.
+    """
     w, h = img.size
-    raw = img.convert("RGBA").tobytes()
+    rgba = img.convert("RGBA")
+    raw = rgba.tobytes()
     pixels = bytearray()
+    mask = bytearray()
+    stride = ((w + 31) // 32) * 4
+
     for y in range(h - 1, -1, -1):
         row = bytearray(raw[y * w * 4:(y + 1) * w * 4])
         row[0::4], row[2::4] = bytes(row[2::4]), bytes(row[0::4])  # RGBA -> BGRA
         pixels += row
-    mask_row = b"\x00" * (((w + 31) // 32) * 4)
+
+        bits = bytearray(stride)
+        for x in range(w):
+            if raw[(y * w + x) * 4 + 3] < 128:
+                bits[x >> 3] |= 0x80 >> (x & 7)
+        mask += bits
+
     header = struct.pack("<IiiHHIIiiII", 40, w, h * 2, 1, 32, 0, len(pixels), 0, 0, 0, 0)
-    return header + bytes(pixels) + mask_row * h
+    return header + bytes(pixels) + bytes(mask)
+
+
+def bmp_to_image(payload: bytes) -> Image.Image:
+    """Read a frame back out of its DIB, for the sanity check below."""
+    _, w, double_h, _, _, _, _, _, _, _, _ = struct.unpack_from("<IiiHHIIiiII", payload)
+    h = double_h // 2
+    body = payload[40:40 + w * h * 4]
+    img = Image.new("RGBA", (w, h))
+    px = img.load()
+    stride = w * 4
+    for y in range(h):
+        row = body[(h - 1 - y) * stride:(h - y) * stride]
+        for x in range(w):
+            b, g, r, a = row[x * 4], row[x * 4 + 1], row[x * 4 + 2], row[x * 4 + 3]
+            px[x, y] = (r, g, b, a)
+    return img
+
+
+def verify_frames(sizes) -> None:
+    """Every frame must look like the master art, not like a corner of it.
+
+    This is the guard for the bug that shipped in 1.8.0: the frames were
+    cropped to the top-left of the design space, so the icon showed one corner
+    and the tray was a black square. Frames are decoded back from their DIB and
+    compared with the master resampled to the same size.
+    """
+    master = render("a", D)
+    worst = 0.0
+    for edge in sizes:
+        expected = master.resize((edge, edge), Image.LANCZOS).convert("RGBA")
+        actual = bmp_to_image(bmp_entry(render("a", edge)))
+        a, b = actual.tobytes(), expected.tobytes()
+        mean = sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+        worst = max(worst, mean)
+        print(f"  {edge:3d}px vs master: mean channel diff {mean:.1f}")
+
+    if worst > 12.0:
+        raise SystemExit(
+            f"frame check failed (mean diff {worst:.1f}): the artwork is cropped "
+            "or misaligned - do not ship this .ico")
 
 
 def write_ico(path: Path, sizes) -> None:
@@ -176,7 +241,9 @@ def main() -> None:
     args = ap.parse_args()
 
     OUT_ICO.parent.mkdir(parents=True, exist_ok=True)
-    write_ico(OUT_ICO, sizes=(16, 24, 32, 48, 256))
+    sizes = (16, 24, 32, 48, 256)
+    verify_frames(sizes)
+    write_ico(OUT_ICO, sizes=sizes)
     print(f"wrote {OUT_ICO} ({OUT_ICO.stat().st_size} bytes)")
 
     # The title bar draws the mark at 22 logical px, which is 27-33 device px:
