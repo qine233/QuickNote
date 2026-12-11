@@ -289,10 +289,19 @@
                         <TextBlock Text="分类" FontSize="12" FontWeight="Medium"
                                    Foreground="{StaticResource TextSecondaryBrush}"
                                    VerticalAlignment="Center" />
-                        <Button Content="＋ 新建分类" HorizontalAlignment="Right"
-                                Style="{StaticResource TintButton}"
-                                FontSize="12" Padding="8,3"
-                                Command="{Binding AddCategoryCommand}" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <!-- Only visible when something is tucked away: it is
+                                 the way back, not a permanent control. -->
+                            <Button Content="{Binding HiddenToggleText}"
+                                    Visibility="{Binding HasHiddenCategories, Converter={StaticResource BoolToVis}}"
+                                    Style="{StaticResource TintButton}"
+                                    FontSize="12" Padding="8,3" Margin="0,0,6,0"
+                                    Command="{Binding ToggleHiddenCategoriesCommand}" />
+                            <Button Content="＋ 新建分类"
+                                    Style="{StaticResource TintButton}"
+                                    FontSize="12" Padding="8,3"
+                                    Command="{Binding AddCategoryCommand}" />
+                        </StackPanel>
                     </Grid>
                     <ScrollViewer VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
@@ -314,12 +323,17 @@
                             <ListBox.ItemContainerStyle>
                                 <Style TargetType="ListBoxItem"
                                        BasedOn="{StaticResource ChipItemStyle}">
-                                    <Setter Property="ToolTip" Value="右键：标记颜色 / 隔断 / 排序" />
+                                    <Setter Property="ToolTip" Value="右键：标记颜色 / 隔断 / 排序 / 收纳" />
                                     <!-- Right click opens the marker dialog. It is
                                          the only way in, so the chip tooltip says
                                          so. -->
                                     <EventSetter Event="PreviewMouseRightButtonDown"
                                                  Handler="CategoryChip_RightClick" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsHidden}" Value="True">
+                                            <Setter Property="Opacity" Value="0.5" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
                                 </Style>
                             </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>

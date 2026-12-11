@@ -38,9 +38,12 @@ public partial class CategoryStyleDialog : Window
 
     public bool StartsSection => SectionBox.IsChecked == true;
 
+    /// <summary>Tuck the category away: no chip, out of 全部, still searchable.</summary>
+    public bool IsHidden => HiddenBox.IsChecked == true;
+
     public CategoryMove Move { get; private set; } = CategoryMove.None;
 
-    public CategoryStyleDialog(string category, string color, bool startsSection,
+    public CategoryStyleDialog(string category, string color, bool startsSection, bool hidden,
         bool canMoveUp, bool canMoveDown)
     {
         InitializeComponent();
@@ -48,6 +51,7 @@ public partial class CategoryStyleDialog : Window
         Heading.Text = $"分类「{category}」";
         _color = color ?? "";
         SectionBox.IsChecked = startsSection;
+        HiddenBox.IsChecked = hidden;
         UpButton.IsEnabled = canMoveUp;
         DownButton.IsEnabled = canMoveDown;
 

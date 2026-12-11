@@ -121,13 +121,17 @@ public class DatabaseService : IDisposable
                 Name TEXT PRIMARY KEY,
                 Color TEXT NOT NULL DEFAULT '',
                 StartsSection INTEGER NOT NULL DEFAULT 0,
-                SortOrder INTEGER NULL
+                SortOrder INTEGER NULL,
+                Hidden INTEGER NOT NULL DEFAULT 0
             );
         """;
         cmd.ExecuteNonQuery();
 
         EnsureSegmentsColumn();
         EnsureClipboardSegmentsColumn();
+
+        // 1.9.x shipped CategoryMeta without the hidden flag.
+        EnsureColumn("CategoryMeta", "Hidden", "INTEGER NOT NULL DEFAULT 0");
 
         FullTextSearchAvailable = EnsureSearchTable();
         EnsureSearchIndex();
@@ -139,10 +143,13 @@ public class DatabaseService : IDisposable
     private void EnsureClipboardSegmentsColumn() => EnsureColumn("ClipboardHistory", "Segments");
 
     /// <summary>
-    /// Adds a column that databases from an older build predate. Both arguments
-    /// are literals from this file, never user input.
+    /// Adds a column that databases from an older build predate. Table, column
+    /// and definition are literals from this file, never user input.
     /// </summary>
-    private void EnsureColumn(string table, string column)
+    private void EnsureColumn(string table, string column) =>
+        EnsureColumn(table, column, "TEXT NOT NULL DEFAULT ''");
+
+    private void EnsureColumn(string table, string column, string definition)
     {
         using (var check = CreateCommand())
         {
@@ -156,7 +163,7 @@ public class DatabaseService : IDisposable
         }
 
         using var alter = CreateCommand();
-        alter.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT ''";
+        alter.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {definition}";
         alter.ExecuteNonQuery();
     }
 
@@ -636,7 +643,13 @@ public class DatabaseService : IDisposable
         using var cmd = CreateCommand();
         if (IsAllCategory(category))
         {
-            cmd.CommandText = "SELECT COUNT(*) FROM Scripts";
+            // A tucked-away category is out of the browsing flow, so it is out
+            // of 全部 too; search still reaches it, because the search query
+            // never looks at the marks.
+            cmd.CommandText = """
+                SELECT COUNT(*) FROM Scripts
+                 WHERE Category NOT IN (SELECT Name FROM CategoryMeta WHERE Hidden = 1)
+                """;
         }
         else
         {
@@ -657,6 +670,7 @@ public class DatabaseService : IDisposable
         {
             cmd.CommandText = $"""
                 SELECT Id, Title, Content, Category, ImagePaths, SortOrder, CreatedAt, UpdatedAt, Segments FROM Scripts
+                WHERE Category NOT IN (SELECT Name FROM CategoryMeta WHERE Hidden = 1)
                 {OrderBy}
                 LIMIT $limit OFFSET $offset
             """;
@@ -853,28 +867,33 @@ public class DatabaseService : IDisposable
         return list;
     }
 
-    /// <summary>Colour and section flag per category name.</summary>
+    /// <summary>Colour, section flag and hidden flag per category name.</summary>
     public Dictionary<string, CategoryMark> GetCategoryMarks()
     {
         var marks = new Dictionary<string, CategoryMark>(StringComparer.Ordinal);
         using var cmd = CreateCommand();
-        cmd.CommandText = "SELECT Name, Color, StartsSection FROM CategoryMeta";
+        cmd.CommandText = "SELECT Name, Color, StartsSection, Hidden FROM CategoryMeta";
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
-            marks[reader.GetString(0)] = new CategoryMark(reader.GetString(1), reader.GetInt64(2) != 0);
+        {
+            marks[reader.GetString(0)] = new CategoryMark(
+                reader.GetString(1),
+                reader.GetInt64(2) != 0,
+                reader.GetInt64(3) != 0);
+        }
         return marks;
     }
 
     /// <summary>
-    /// Writes the colour and divider flag. A row that ends up carrying neither
-    /// is deleted, so the table only holds categories that were actually
-    /// marked.
+    /// Writes the colour, divider flag and hidden flag. A row that ends up
+    /// carrying nothing is deleted, so the table only holds categories that
+    /// were actually marked, ordered or tucked away.
     /// </summary>
-    public void SaveCategoryMark(string name, string color, bool startsSection)
+    public void SaveCategoryMark(string name, string color, bool startsSection, bool hidden)
     {
         using var cmd = CreateCommand();
 
-        if (string.IsNullOrEmpty(color) && !startsSection)
+        if (string.IsNullOrEmpty(color) && !startsSection && !hidden)
         {
             // Only rows that carry nothing are dropped. A row whose only job is
             // to hold a SortOrder must survive, or clearing a colour would
@@ -886,12 +905,13 @@ public class DatabaseService : IDisposable
         }
 
         cmd.CommandText = """
-            INSERT INTO CategoryMeta (Name, Color, StartsSection) VALUES ($name, $color, $section)
-            ON CONFLICT(Name) DO UPDATE SET Color = excluded.Color, StartsSection = excluded.StartsSection;
+            INSERT INTO CategoryMeta (Name, Color, StartsSection, Hidden) VALUES ($name, $color, $section, $hidden)
+            ON CONFLICT(Name) DO UPDATE SET Color = excluded.Color, StartsSection = excluded.StartsSection, Hidden = excluded.Hidden;
             """;
         cmd.Parameters.AddWithValue("$name", name);
         cmd.Parameters.AddWithValue("$color", color);
         cmd.Parameters.AddWithValue("$section", startsSection ? 1 : 0);
+        cmd.Parameters.AddWithValue("$hidden", hidden ? 1 : 0);
         cmd.ExecuteNonQuery();
     }
 
@@ -1366,15 +1386,16 @@ public class DatabaseService : IDisposable
         var list = new List<ExportCategory>();
 
         using var cmd = CreateCommand();
-        cmd.CommandText = "SELECT Name, Color, StartsSection, SortOrder FROM CategoryMeta ORDER BY Name";
+        cmd.CommandText = "SELECT Name, Color, StartsSection, SortOrder, Hidden FROM CategoryMeta ORDER BY Name";
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
         {
             var color = reader.GetString(1);
             var section = reader.GetInt64(2) != 0;
             int? sort = reader.IsDBNull(3) ? null : (int)reader.GetInt64(3);
+            var hidden = reader.GetInt64(4) != 0;
 
-            if (color.Length == 0 && !section && sort == null)
+            if (color.Length == 0 && !section && sort == null && !hidden)
                 continue;
 
             list.Add(new ExportCategory
@@ -1383,6 +1404,7 @@ public class DatabaseService : IDisposable
                 Color = color,
                 StartsSection = section,
                 SortOrder = sort,
+                Hidden = hidden,
             });
         }
 
@@ -1398,17 +1420,19 @@ public class DatabaseService : IDisposable
     {
         using var cmd = CreateCommand();
         cmd.CommandText = """
-            INSERT INTO CategoryMeta (Name, Color, StartsSection, SortOrder)
-            VALUES ($name, $color, $section, $sort)
+            INSERT INTO CategoryMeta (Name, Color, StartsSection, SortOrder, Hidden)
+            VALUES ($name, $color, $section, $sort, $hidden)
             ON CONFLICT(Name) DO UPDATE SET
                 Color = CASE WHEN CategoryMeta.Color = '' THEN excluded.Color ELSE CategoryMeta.Color END,
                 StartsSection = CASE WHEN CategoryMeta.StartsSection = 0 THEN excluded.StartsSection ELSE CategoryMeta.StartsSection END,
-                SortOrder = COALESCE(CategoryMeta.SortOrder, excluded.SortOrder);
+                SortOrder = COALESCE(CategoryMeta.SortOrder, excluded.SortOrder),
+                Hidden = CASE WHEN CategoryMeta.Hidden = 0 THEN excluded.Hidden ELSE CategoryMeta.Hidden END;
             """;
         var name = cmd.Parameters.Add("$name", SqliteType.Text);
         var color = cmd.Parameters.Add("$color", SqliteType.Text);
         var section = cmd.Parameters.Add("$section", SqliteType.Integer);
         var sort = cmd.Parameters.Add("$sort", SqliteType.Integer);
+        var hidden = cmd.Parameters.Add("$hidden", SqliteType.Integer);
 
         foreach (var category in categories)
         {
@@ -1419,6 +1443,7 @@ public class DatabaseService : IDisposable
             color.Value = category.Color ?? "";
             section.Value = category.StartsSection ? 1 : 0;
             sort.Value = (object?)category.SortOrder ?? DBNull.Value;
+            hidden.Value = category.Hidden ? 1 : 0;
             cmd.ExecuteNonQuery();
         }
     }
@@ -1623,8 +1648,8 @@ public class DatabaseService : IDisposable
 
 // ─── Import/Export DTOs ─────────────────────────────────────────────────
 
-/// <summary>What the user marked on a category: its colour and divider flag.</summary>
-public sealed record CategoryMark(string Color, bool StartsSection);
+/// <summary>What the user marked on a category: colour, divider and hidden flags.</summary>
+public sealed record CategoryMark(string Color, bool StartsSection, bool Hidden);
 
 public class ExportData
 {
@@ -1647,6 +1672,9 @@ public class ExportCategory
 
     /// <summary>Null when the category was never moved.</summary>
     public int? SortOrder { get; set; }
+
+    /// <summary>Tucked away from the list; still reachable through search.</summary>
+    public bool Hidden { get; set; }
 }
 
 public class ExportScript

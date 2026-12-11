@@ -31,6 +31,29 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     /// </summary>
     public ObservableCollection<CategoryChip> Categories { get; } = [];
 
+    private bool _showHiddenCategories;
+    /// <summary>While true, tucked-away categories are shown (dimmed) so they can be marked again.</summary>
+    public bool ShowHiddenCategories
+    {
+        get => _showHiddenCategories;
+        private set
+        {
+            if (_showHiddenCategories == value)
+                return;
+
+            _showHiddenCategories = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HiddenToggleText));
+            LoadCategories();
+        }
+    }
+
+    private int _hiddenCategoryCount;
+    public bool HasHiddenCategories => _hiddenCategoryCount > 0;
+
+    public string HiddenToggleText =>
+        _showHiddenCategories ? "收起已收纳" : $"已收纳 {_hiddenCategoryCount}";
+
     // Cards are materialized page by page. Pages are read straight from SQLite
     // so a large library never sits fully in memory.
     private const int PageSize = 60;
@@ -241,6 +264,9 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>Finds same-text scripts inside a category and removes all but the newest.</summary>
     public ICommand CleanupDuplicatesCommand { get; }
     public ICommand AddCategoryCommand { get; }
+
+    /// <summary>Shows or hides the tucked-away categories in the chip list.</summary>
+    public ICommand ToggleHiddenCategoriesCommand { get; }
     public ICommand RefreshCommand { get; }
     public ICommand OpenClipboardCommand { get; }
     public ICommand CloseClipboardCommand { get; }
@@ -273,6 +299,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         CleanupDuplicatesCommand = new RelayCommand(_ => CleanupDuplicates());
         ImportCommand = new RelayCommand(Import);
         AddCategoryCommand = new RelayCommand(AddCategory);
+        ToggleHiddenCategoriesCommand = new RelayCommand(_ => ShowHiddenCategories = !ShowHiddenCategories);
         RefreshCommand = new RelayCommand(_ => RefreshAll());
         OpenClipboardCommand = new RelayCommand(() => IsClipboardOpen = true);
         CloseClipboardCommand = new RelayCommand(() => IsClipboardOpen = false);
@@ -383,9 +410,23 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     /// </summary>
     private void LoadCategories()
     {
-        var names = new List<string> { "全部" };
-        names.AddRange(_db.GetAllCategories());
         var marks = _db.GetCategoryMarks();
+        var all = _db.GetAllCategories();
+
+        _hiddenCategoryCount = all.Count(name =>
+            marks.TryGetValue(name, out var mark) && mark.Hidden);
+        OnPropertyChanged(nameof(HasHiddenCategories));
+        OnPropertyChanged(nameof(HiddenToggleText));
+
+        var names = new List<string> { "全部" };
+        foreach (var name in all)
+        {
+            // A tucked-away category only shows while the toggle is on, dimmed,
+            // so it can be found and marked again.
+            var hidden = marks.TryGetValue(name, out var mark) && mark.Hidden;
+            if (!hidden || _showHiddenCategories)
+                names.Add(name);
+        }
 
         // Keep the chip objects that already exist: replacing them would drop
         // the ListBox selection for a moment and make the brushes flicker.
@@ -412,6 +453,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
             var mark = marks.GetValueOrDefault(chip.Name);
             chip.Color = mark?.Color ?? "";
             chip.StartsSection = mark?.StartsSection ?? false;
+            chip.IsHidden = mark?.Hidden ?? false;
         }
     }
 
@@ -1322,7 +1364,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
             return;
 
         var dialog = new Views.CategoryStyleDialog(
-            chip.Name, chip.Color, chip.StartsSection,
+            chip.Name, chip.Color, chip.StartsSection, chip.IsHidden,
             canMoveUp: index > 0,
             canMoveDown: index < order.Count - 1)
         {
@@ -1332,7 +1374,12 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         if (dialog.ShowDialog() != true)
             return;
 
-        _db.SaveCategoryMark(chip.Name, dialog.SelectedColor, dialog.StartsSection);
+        _db.SaveCategoryMark(chip.Name, dialog.SelectedColor, dialog.StartsSection, dialog.IsHidden);
+
+        // Hiding the category you are looking at would leave the list showing
+        // scripts whose chip no longer exists; go back to everything instead.
+        if (dialog.IsHidden && SelectedCategory == chip.Name)
+            SelectedCategory = "全部";
 
         if (dialog.Move != Views.CategoryMove.None)
         {

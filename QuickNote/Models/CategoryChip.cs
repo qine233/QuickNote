@@ -15,11 +15,12 @@ namespace QuickNote.Models;
 /// </summary>
 public class CategoryChip : INotifyPropertyChanged
 {
-    public CategoryChip(string name, string color = "", bool startsSection = false)
+    public CategoryChip(string name, string color = "", bool startsSection = false, bool hidden = false)
     {
         Name = name;
         _color = color ?? "";
         _startsSection = startsSection;
+        _hidden = hidden;
     }
 
     public string Name { get; }
@@ -49,6 +50,24 @@ public class CategoryChip : INotifyPropertyChanged
             if (_startsSection == value)
                 return;
             _startsSection = value;
+            OnPropertyChanged();
+        }
+    }
+
+    private bool _hidden;
+    /// <summary>
+    /// Tucked away: the chip is out of the list and its scripts are out of 全部,
+    /// but search keeps reaching them, which is the whole point of hiding a
+    /// category instead of deleting it.
+    /// </summary>
+    public bool IsHidden
+    {
+        get => _hidden;
+        set
+        {
+            if (_hidden == value)
+                return;
+            _hidden = value;
             OnPropertyChanged();
         }
     }
