@@ -120,6 +120,7 @@ public partial class MainWindow : Window
     private CategoryChip? _chipCandidate;
     private FrameworkElement? _pressedChip;
     private DateTime _chipPressAt = DateTime.MinValue;
+    private bool _chipDragActive;
 
     private readonly DispatcherTimer _chipArmTimer = new()
     {
@@ -169,7 +170,11 @@ public partial class MainWindow : Window
 
     private void CategoryChip_PreviewMouseMove(object sender, MouseEventArgs e)
     {
-        if (_chipCandidate == null)
+        // DoDragDrop runs its own message loop, and this handler stays attached
+        // to the whole list, so mouse moves during the drag keep arriving here.
+        // Without the guard the second DoDragDrop throws "a drag operation is
+        // already in progress", which used to take the app down.
+        if (_chipDragActive || _chipCandidate == null)
             return;
 
         if (e.LeftButton != MouseButtonState.Pressed)
@@ -190,12 +195,23 @@ public partial class MainWindow : Window
             return;
 
         var chip = _chipCandidate;
+
+        // Cleared before the nested loop starts: anything that re-enters this
+        // handler during the drag has nothing to grab.
+        _chipCandidate = null;
+        _chipDragActive = true;
+
         try
         {
             DragDrop.DoDragDrop(CategoryListHost, new DataObject(CategoryDragFormat, chip), DragDropEffects.Move);
         }
+        catch (InvalidOperationException)
+        {
+            // A second drag was refused; the first one simply ends here.
+        }
         finally
         {
+            _chipDragActive = false;
             HideCategoryCaret();
             EndChipPress();
         }
@@ -379,6 +395,7 @@ public partial class MainWindow : Window
 
     private Point _dragStartPoint;
     private Script? _dragCandidate;
+    private bool _scriptDragActive;
     private bool _suppressScriptClick;
     private FrameworkElement? _pressedRow;
     private DateTime _pressAt = DateTime.MinValue;
@@ -470,12 +487,24 @@ public partial class MainWindow : Window
         if (sender is not FrameworkElement source)
             return;
 
+        // Same nested-loop hazard as the category chips: the pointer can wander
+        // back over the source row while the drag runs, and a second
+        // DoDragDrop would throw. Clearing the candidate makes that attempt a
+        // no-op.
+        _dragCandidate = null;
+        _scriptDragActive = true;
+
         try
         {
             DragDrop.DoDragDrop(source, new DataObject(ScriptDragFormat, script.Id), DragDropEffects.Move);
         }
+        catch (InvalidOperationException)
+        {
+            // A nested drag is refused; the running one ends on its own.
+        }
         finally
         {
+            _scriptDragActive = false;
             HideDropIndicator();
             EndPress();
             _suppressScriptClick = true;
