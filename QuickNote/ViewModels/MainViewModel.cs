@@ -1279,7 +1279,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         var dialog = new OpenFileDialog
         {
             Title = "导入话术",
-            Filter = "所有支持的文件|*.json;*.db;*.ebk;*.xlsx|JSON 文件|*.json|易歪歪数据|*.ebk;*.db|Excel 文件|*.xlsx|所有文件|*.*",
+            Filter = "所有支持的文件|*.json;*.ebf;*.ebk;*.db;*.sqlite;*.sqlite3;*.xlsx|JSON 文件|*.json|易歪歪备份|*.ebf;*.ebk;*.db;*.sqlite;*.sqlite3|Excel 文件|*.xlsx|所有文件|*.*",
         };
 
         if (dialog.ShowDialog() != true) return;
@@ -1300,12 +1300,16 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
                 var imported = ext switch
                 {
                     ".json" => db.ImportFromJson(path),
-                    ".ebk" => yyb.ImportFromEbk(path),
-                    ".db" or ".sqlite" or ".sqlite3" => yyb.ImportFromDatabase(path),
+                    // .ebf and .ebk are the same packed backup under different
+                    // names; ImportBackup decides from the bytes, so a renamed
+                    // or extensionless copy still imports.
+                    ".ebf" or ".ebk" or ".db" or ".sqlite" or ".sqlite3" => yyb.ImportBackup(path),
                     ".xlsx" => yyb.ImportFromExcel(path),
                     ".xls" => throw new NotSupportedException(
                         "暂不支持旧版 .xls，请在 Excel 中另存为 .xlsx 后再导入。"),
-                    _ => throw new NotSupportedException("不支持的文件类型。"),
+                    // Anything else: let the content decide. A backup renamed
+                    // to .zip, or a database with no extension, still imports.
+                    _ => yyb.ImportBackup(path),
                 };
 
                 // Imported rows carry the source file's numbering, which would

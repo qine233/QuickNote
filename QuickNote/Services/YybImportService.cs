@@ -9,8 +9,9 @@ namespace QuickNote.Services;
 
 /// <summary>
 /// Imports scripts exported by 易歪歪 (Yiyiwa). Supports its local SQLite
-/// database (database.db + image folder), a .ebk backup that contains that
-/// database, and Excel exports (text only).
+/// database (database.db + image folder), the packed backup (.ebf, and .ebk
+/// from older versions) that contains that database, and Excel exports (text
+/// only).
 /// </summary>
 public class YybImportService
 {
@@ -44,8 +45,51 @@ public class YybImportService
     }
 
     /// <summary>
-    /// Import from a .ebk backup. The format is not documented; backups seen so
-    /// far are ZIP archives containing the Yiyiwa database and image folder.
+    /// Opens whatever the user picked as a 易歪歪 import and decides from the
+    /// bytes what it is: the backup has shipped as .ebf and, on older builds,
+    /// as .ebk, and some installs hand out the raw database instead. Sniffing
+    /// means a renamed or mislabeled file still imports.
+    /// </summary>
+    public int ImportBackup(string path)
+    {
+        var head = new byte[16];
+        int read;
+        using (var stream = File.OpenRead(path))
+            read = stream.Read(head, 0, head.Length);
+
+        // PK\x03\x04 / PK\x05\x06 / PK\x07\x08: a zip archive.
+        var isZip = read >= 4 && head[0] == 'P' && head[1] == 'K' && head[2] is 3 or 5 or 7;
+
+        // "SQLite format 3\0"
+        var isSqlite = read >= 8
+            && head[0] == 'S' && head[1] == 'Q' && head[2] == 'L' && head[3] == 'i'
+            && head[4] == 't' && head[5] == 'e' && head[6] == ' ' && head[7] == 'f';
+
+        if (isZip)
+        {
+            try
+            {
+                return ImportFromEbk(path);
+            }
+            catch (InvalidDataException)
+            {
+                // A zip header that will not open: encrypted or truncated.
+                throw new NotSupportedException("备份包打不开：可能加了密码或者文件不完整。");
+            }
+        }
+
+        if (isSqlite)
+            return ImportFromDatabase(path);
+
+        throw new NotSupportedException(
+            "这个文件不是可识别的易歪歪备份（既不是 .ebf/.ebk 备份包，也不是 database.db）。" +
+            "可以改选易歪歪安装目录下的 database.db 导入。");
+    }
+
+    /// <summary>
+    /// Import from a packed backup (.ebf, or .ebk from older builds). The format
+    /// is not documented; backups seen so far are ZIP archives containing the
+    /// Yiyiwa database and image folder.
     /// </summary>
     public int ImportFromEbk(string ebkPath)
     {
@@ -60,7 +104,7 @@ public class YybImportService
                 e.FullName.EndsWith(".db", StringComparison.OrdinalIgnoreCase));
             if (dbEntry == null)
                 throw new NotSupportedException(
-                    "这个 .ebk 不是可识别的易歪歪备份（未找到数据库文件）。可以改选易歪歪安装目录下的 database.db 导入。");
+                    "这个备份包里没有易歪歪的数据库文件。可以改选易歪歪安装目录下的 database.db 导入。");
 
             var tempDb = Path.Combine(tempDir, "database.db");
             dbEntry.ExtractToFile(tempDb, overwrite: true);
