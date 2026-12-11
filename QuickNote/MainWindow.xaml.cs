@@ -114,14 +114,15 @@ public partial class MainWindow : Window
     // seconds is long enough that a click never arms it, short enough to feel
     // like picking a tag up.
     private const int CategoryArmMilliseconds = 2000;
-    private const string CategoryDragFormat = "QuickNote.CategoryChip";
 
-    private Point _chipPressPoint;
     private CategoryChip? _chipCandidate;
     private FrameworkElement? _pressedChip;
     private DateTime _chipPressAt = DateTime.MinValue;
-    private bool _chipDragActive;
-    private DateTime _chipDragEndedAt = DateTime.MinValue;
+
+    // Set once the hold has armed and the chip owns the mouse. From there every
+    // move and the release come straight to this window: no OLE drag loop, which
+    // is where "a drag operation is already in progress" came from.
+    private bool _chipDragging;
 
     private readonly DispatcherTimer _chipArmTimer = new()
     {
@@ -139,27 +140,68 @@ public partial class MainWindow : Window
 
         _chipCandidate = chip;
         _pressedChip = sender as FrameworkElement;
-        _chipPressPoint = e.GetPosition(CategoryListHost);
         _chipPressAt = DateTime.UtcNow;
 
         _chipArmTimer.Stop();
         _chipArmTimer.Start();
     }
 
-    private void CategoryChip_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) => EndChipPress();
+    private void CategoryChip_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_chipDragging)
+        {
+            FinishChipDrag(e.GetPosition(CategoryListHost));
+            return;
+        }
+
+        EndChipPress();
+    }
+
+    /// <summary>
+    /// Ends a category drag and, when the mouse really was captured for it,
+    /// moves the chip to the slot the caret was pointing at.
+    /// </summary>
+    private void FinishChipDrag(Point position)
+    {
+        var index = CategoryDropIndex(position);
+        var chip = _chipCandidate;
+        var moved = _chipDragging;
+
+        EndChipPress();
+        HideCategoryCaret();
+
+        if (moved && chip != null)
+            _viewModel.MoveCategory(chip, index);
+    }
 
     private void ChipArmTimer_Tick(object? sender, EventArgs e)
     {
         _chipArmTimer.Stop();
 
         // The cursor change is the only cue that the hold has armed the drag.
-        if (_chipCandidate != null && _pressedChip != null && Mouse.LeftButton == MouseButtonState.Pressed)
-            _pressedChip.Cursor = Cursors.SizeAll;
+        if (_chipCandidate == null || _pressedChip == null || Mouse.LeftButton != MouseButtonState.Pressed)
+            return;
+
+        _pressedChip.Cursor = Cursors.SizeAll;
+
+        // Capture the mouse: from here every move and the release come to this
+        // window, and nothing depends on an OLE drag loop starting.
+        _chipDragging = Mouse.Capture(_pressedChip, CaptureMode.Element);
+        if (_chipDragging)
+            ShowCategoryCaret(CategoryDropIndex(Mouse.GetPosition(CategoryListHost)));
     }
 
     private void EndChipPress()
     {
         _chipArmTimer.Stop();
+
+        // Cleared before releasing the capture: releasing raises
+        // LostMouseCapture, and that handler must see the drag as already over.
+        var wasDragging = _chipDragging;
+        _chipDragging = false;
+
+        if (wasDragging)
+            Mouse.Capture(null);
 
         if (_pressedChip != null)
             _pressedChip.Cursor = Cursors.Hand;
@@ -171,91 +213,30 @@ public partial class MainWindow : Window
 
     private void CategoryChip_PreviewMouseMove(object sender, MouseEventArgs e)
     {
-        // DoDragDrop runs its own message loop, and this handler stays attached
-        // to the whole list, so mouse moves during the drag keep arriving here.
-        // Without the guard the second DoDragDrop throws "a drag operation is
-        // already in progress", which used to take the app down.
-        if (_chipDragActive)
-            return;
-
-        // A move already queued when the previous drag ended arrives with the
-        // button still down; it must not start a new drag on the same press.
-        if ((DateTime.UtcNow - _chipDragEndedAt).TotalMilliseconds < 250)
-            return;
-
-        if (_chipCandidate == null)
+        if (!_chipDragging || _chipCandidate == null)
             return;
 
         if (e.LeftButton != MouseButtonState.Pressed)
         {
             // Released outside the list, so no mouse-up handler ran.
-            EndChipPress();
+            FinishChipDrag(e.GetPosition(CategoryListHost));
             return;
         }
 
-        // Holding still is not a drag; the pointer has to move once the hold
-        // has passed.
-        if ((DateTime.UtcNow - _chipPressAt).TotalMilliseconds < CategoryArmMilliseconds)
-            return;
-
-        var position = e.GetPosition(CategoryListHost);
-        if (Math.Abs(position.X - _chipPressPoint.X) < SystemParameters.MinimumHorizontalDragDistance &&
-            Math.Abs(position.Y - _chipPressPoint.Y) < SystemParameters.MinimumVerticalDragDistance)
-            return;
-
-        var chip = _chipCandidate;
-
-        // Cleared before the nested loop starts: anything that re-enters this
-        // handler during the drag has nothing to grab.
-        _chipCandidate = null;
-        _chipDragActive = true;
-
-        try
-        {
-            DragDrop.DoDragDrop(CategoryListHost, new DataObject(CategoryDragFormat, chip), DragDropEffects.Move);
-        }
-        catch (Exception ex)
-        {
-            // Whatever the drag failed on - a nested drag, a COM failure in the
-            // OLE loop - it is not worth exiting over. The line in the run info
-            // is there so a repeat leaves evidence.
-            App.AppendRunInfo($"category drag failed: {ex.GetType().Name}: {ex.Message}");
-        }
-        finally
-        {
-            _chipDragActive = false;
-            _chipDragEndedAt = DateTime.UtcNow;
-            HideCategoryCaret();
-            EndChipPress();
-        }
-    }
-
-    private void CategoryList_DragOver(object sender, DragEventArgs e)
-    {
-        if (!e.Data.GetDataPresent(CategoryDragFormat))
-        {
-            HideCategoryCaret();
-            e.Effects = DragDropEffects.None;
-            e.Handled = true;
-            return;
-        }
-
+        // While the chip owns the mouse this is the whole drag: put the caret
+        // where a drop now would insert.
         ShowCategoryCaret(CategoryDropIndex(e.GetPosition(CategoryListHost)));
-        e.Effects = DragDropEffects.Move;
-        e.Handled = true;
     }
 
-    private void CategoryList_DragLeave(object sender, DragEventArgs e) => HideCategoryCaret();
-
-    private void CategoryList_Drop(object sender, DragEventArgs e)
+    private void CategoryChip_LostCapture(object sender, MouseEventArgs e)
     {
-        HideCategoryCaret();
-
-        if (e.Data.GetData(CategoryDragFormat) is not CategoryChip chip)
+        // Alt-Tab or another window grabbing the mouse ends the drag without a
+        // release; drop the state rather than leave the caret on screen.
+        if (!_chipDragging)
             return;
 
-        _viewModel.MoveCategory(chip, CategoryDropIndex(e.GetPosition(CategoryListHost)));
-        e.Handled = true;
+        EndChipPress();
+        HideCategoryCaret();
     }
 
     /// <summary>
