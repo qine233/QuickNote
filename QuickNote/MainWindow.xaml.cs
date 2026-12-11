@@ -121,6 +121,7 @@ public partial class MainWindow : Window
     private FrameworkElement? _pressedChip;
     private DateTime _chipPressAt = DateTime.MinValue;
     private bool _chipDragActive;
+    private DateTime _chipDragEndedAt = DateTime.MinValue;
 
     private readonly DispatcherTimer _chipArmTimer = new()
     {
@@ -174,7 +175,15 @@ public partial class MainWindow : Window
         // to the whole list, so mouse moves during the drag keep arriving here.
         // Without the guard the second DoDragDrop throws "a drag operation is
         // already in progress", which used to take the app down.
-        if (_chipDragActive || _chipCandidate == null)
+        if (_chipDragActive)
+            return;
+
+        // A move already queued when the previous drag ended arrives with the
+        // button still down; it must not start a new drag on the same press.
+        if ((DateTime.UtcNow - _chipDragEndedAt).TotalMilliseconds < 250)
+            return;
+
+        if (_chipCandidate == null)
             return;
 
         if (e.LeftButton != MouseButtonState.Pressed)
@@ -205,13 +214,17 @@ public partial class MainWindow : Window
         {
             DragDrop.DoDragDrop(CategoryListHost, new DataObject(CategoryDragFormat, chip), DragDropEffects.Move);
         }
-        catch (InvalidOperationException)
+        catch (Exception ex)
         {
-            // A second drag was refused; the first one simply ends here.
+            // Whatever the drag failed on - a nested drag, a COM failure in the
+            // OLE loop - it is not worth exiting over. The line in the run info
+            // is there so a repeat leaves evidence.
+            App.AppendRunInfo($"category drag failed: {ex.GetType().Name}: {ex.Message}");
         }
         finally
         {
             _chipDragActive = false;
+            _chipDragEndedAt = DateTime.UtcNow;
             HideCategoryCaret();
             EndChipPress();
         }
@@ -498,9 +511,11 @@ public partial class MainWindow : Window
         {
             DragDrop.DoDragDrop(source, new DataObject(ScriptDragFormat, script.Id), DragDropEffects.Move);
         }
-        catch (InvalidOperationException)
+        catch (Exception ex)
         {
-            // A nested drag is refused; the running one ends on its own.
+            // Same reasoning as the chips: a refused or failed drag is not a
+            // reason to close the app.
+            App.AppendRunInfo($"script drag failed: {ex.GetType().Name}: {ex.Message}");
         }
         finally
         {
