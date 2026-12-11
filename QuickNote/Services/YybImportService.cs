@@ -9,9 +9,9 @@ namespace QuickNote.Services;
 
 /// <summary>
 /// Imports scripts exported by 易歪歪 (Yiyiwa). Supports its local SQLite
-/// database (database.db + image folder), the packed backup (.ebf, and .ebk
-/// from older versions) that contains that database, and Excel exports (text
-/// only).
+/// database (database.db + image folder), the .ebf backup - which is that
+/// database itself, with the pictures stored inside as base64 rows - the older
+/// .ebk zip backup, and Excel exports (text only).
 /// </summary>
 public class YybImportService
 {
@@ -79,11 +79,101 @@ public class YybImportService
         }
 
         if (isSqlite)
-            return ImportFromDatabase(path);
+        {
+            // An install folder has the pictures next to the database; a
+            // backup (.ebf) is the database on its own, with the pictures
+            // stored inside it. The sibling folder tells the two apart.
+            var sourceDir = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
+            if (Directory.Exists(Path.Combine(sourceDir, "image")))
+                return ImportFromDatabase(path);
+
+            return ImportPackedDatabase(path);
+        }
 
         throw new NotSupportedException(
             "这个文件不是可识别的易歪歪备份（既不是 .ebf/.ebk 备份包，也不是 database.db）。" +
             "可以改选易歪歪安装目录下的 database.db 导入。");
+    }
+
+    /// <summary>
+    /// Imports a backup that carries its pictures inside the database, as
+    /// base64 rows in word_image. Read where it sits: nothing holds a backup
+    /// open, and copying 700 MB just to read it would be wasted.
+    /// </summary>
+    private int ImportPackedDatabase(string dbPath)
+    {
+        var images = ExtractPackedImages(dbPath);
+        if (images == null)
+            return ImportCore(dbPath, Path.Combine(Path.GetTempPath(), "quicknote_no_images"));
+
+        try
+        {
+            return ImportCore(dbPath, images);
+        }
+        finally
+        {
+            TryDeleteDirectory(images);
+        }
+    }
+
+    /// <summary>
+    /// Writes every word_image row out as a file in a temp folder, which is what
+    /// the rest of the import expects. Null when the table is missing or the
+    /// database cannot be opened; the caller then falls back to a text-only
+    /// import rather than failing outright.
+    /// </summary>
+    private static string? ExtractPackedImages(string dbPath)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"quicknote_yyb_images_{Guid.NewGuid():N}");
+
+        try
+        {
+            using var conn = new SqliteConnection($"Data Source={dbPath};Mode=ReadOnly");
+            conn.Open();
+
+            using (var probe = conn.CreateCommand())
+            {
+                probe.CommandText = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'word_image' LIMIT 1";
+                if (probe.ExecuteScalar() == null)
+                    return null;
+            }
+
+            Directory.CreateDirectory(directory);
+
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT filename, base64 FROM word_image";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                if (reader.IsDBNull(0) || reader.IsDBNull(1))
+                    continue;
+
+                // Names inside a backup are plain file names, but keep only the
+                // last segment so nothing can be written outside the folder.
+                var name = Path.GetFileName(reader.GetString(0));
+                if (string.IsNullOrEmpty(name))
+                    continue;
+
+                try
+                {
+                    File.WriteAllBytes(Path.Combine(directory, name), Convert.FromBase64String(reader.GetString(1)));
+                }
+                catch (FormatException)
+                {
+                    // One corrupt image must not stop the other 980.
+                }
+                catch (IOException)
+                {
+                }
+            }
+
+            return directory;
+        }
+        catch (Exception)
+        {
+            TryDeleteDirectory(directory);
+            return null;
+        }
     }
 
     /// <summary>
@@ -447,5 +537,10 @@ public class YybImportService
     private static void TryDelete(string path)
     {
         try { if (File.Exists(path)) File.Delete(path); } catch { }
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); } catch { }
     }
 }
