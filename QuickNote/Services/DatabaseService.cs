@@ -112,6 +112,17 @@ public class DatabaseService : IDisposable
                 Key TEXT PRIMARY KEY,
                 Value TEXT NOT NULL DEFAULT ''
             );
+
+            -- Marking and ordering live on the category name, which is also
+            -- how scripts reference it. A category that disappears with its
+            -- last script leaves a row behind; harmless, and it comes back
+            -- with its colour if the name is used again.
+            CREATE TABLE IF NOT EXISTS CategoryMeta (
+                Name TEXT PRIMARY KEY,
+                Color TEXT NOT NULL DEFAULT '',
+                StartsSection INTEGER NOT NULL DEFAULT 0,
+                SortOrder INTEGER NULL
+            );
         """;
         cmd.ExecuteNonQuery();
 
@@ -822,7 +833,15 @@ public class DatabaseService : IDisposable
     public List<string> GetAllCategories()
     {
         using var cmd = CreateCommand();
-        cmd.CommandText = "SELECT DISTINCT Category FROM Scripts WHERE Category != '' ORDER BY Category ASC";
+        // A category the user has moved keeps its slot; everything without a
+        // rank follows alphabetically, so an untouched database looks exactly
+        // like it did before ordering existed.
+        cmd.CommandText = """
+            SELECT s.Category
+              FROM (SELECT DISTINCT Category FROM Scripts WHERE Category != '') s
+              LEFT JOIN CategoryMeta m ON m.Name = s.Category
+             ORDER BY m.SortOrder IS NULL, m.SortOrder, s.Category ASC
+            """;
         var list = new List<string>();
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
@@ -832,6 +851,73 @@ public class DatabaseService : IDisposable
                 list.Add(cat);
         }
         return list;
+    }
+
+    /// <summary>Colour and section flag per category name.</summary>
+    public Dictionary<string, CategoryMark> GetCategoryMarks()
+    {
+        var marks = new Dictionary<string, CategoryMark>(StringComparer.Ordinal);
+        using var cmd = CreateCommand();
+        cmd.CommandText = "SELECT Name, Color, StartsSection FROM CategoryMeta";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+            marks[reader.GetString(0)] = new CategoryMark(reader.GetString(1), reader.GetInt64(2) != 0);
+        return marks;
+    }
+
+    /// <summary>
+    /// Writes the colour and divider flag. A row that ends up carrying neither
+    /// is deleted, so the table only holds categories that were actually
+    /// marked.
+    /// </summary>
+    public void SaveCategoryMark(string name, string color, bool startsSection)
+    {
+        using var cmd = CreateCommand();
+
+        if (string.IsNullOrEmpty(color) && !startsSection)
+        {
+            // Only rows that carry nothing are dropped. A row whose only job is
+            // to hold a SortOrder must survive, or clearing a colour would
+            // silently re-sort that category back into alphabetical place.
+            cmd.CommandText = "DELETE FROM CategoryMeta WHERE Name = $name AND SortOrder IS NULL";
+            cmd.Parameters.AddWithValue("$name", name);
+            cmd.ExecuteNonQuery();
+            return;
+        }
+
+        cmd.CommandText = """
+            INSERT INTO CategoryMeta (Name, Color, StartsSection) VALUES ($name, $color, $section)
+            ON CONFLICT(Name) DO UPDATE SET Color = excluded.Color, StartsSection = excluded.StartsSection;
+            """;
+        cmd.Parameters.AddWithValue("$name", name);
+        cmd.Parameters.AddWithValue("$color", color);
+        cmd.Parameters.AddWithValue("$section", startsSection ? 1 : 0);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Stores an explicit order: index becomes SortOrder. Called after a move,
+    /// which is why every name is written rather than just the two that swapped.
+    /// </summary>
+    public void SaveCategoryOrder(IReadOnlyList<string> orderedNames)
+    {
+        RunInTransaction(() =>
+        {
+            using var cmd = CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO CategoryMeta (Name, SortOrder) VALUES ($name, $sort)
+                ON CONFLICT(Name) DO UPDATE SET SortOrder = excluded.SortOrder;
+                """;
+            var name = cmd.Parameters.Add("$name", SqliteType.Text);
+            var sort = cmd.Parameters.Add("$sort", SqliteType.Integer);
+
+            for (var i = 0; i < orderedNames.Count; i++)
+            {
+                name.Value = orderedNames[i];
+                sort.Value = i;
+                cmd.ExecuteNonQuery();
+            }
+        });
     }
 
     // ─── Clipboard history ──────────────────────────────────────────────
@@ -1464,6 +1550,9 @@ public class DatabaseService : IDisposable
 }
 
 // ─── Import/Export DTOs ─────────────────────────────────────────────────
+
+/// <summary>What the user marked on a category: its colour and divider flag.</summary>
+public sealed record CategoryMark(string Color, bool StartsSection);
 
 public class ExportData
 {

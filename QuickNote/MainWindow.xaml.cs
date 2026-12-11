@@ -94,6 +94,19 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// Right click on a category chip. Left click is the filter and is far too
+    /// hot to overload, so the marking lives on the right button.
+    /// </summary>
+    private void CategoryChip_RightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not ListBoxItem { DataContext: CategoryChip chip })
+            return;
+
+        e.Handled = true;
+        _viewModel.EditCategoryStyle(chip);
+    }
+
+    /// <summary>
     /// Brings the window back from the tray. With no taskbar button and no
     /// Alt+Tab entry, the tray icon is the only way in, so this has to work from
     /// any prior state: hidden, minimized, or behind other windows.

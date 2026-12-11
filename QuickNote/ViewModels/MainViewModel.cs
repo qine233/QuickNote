@@ -23,7 +23,13 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     // ─── Observable collections ─────────────────────────────────────────
 
     public ObservableCollection<Script> Scripts { get; } = [];
-    public ObservableCollection<string> Categories { get; } = [];
+
+    /// <summary>
+    /// Chips, not names: each carries its colour and whether a section divider
+    /// sits in front of it. Selection stays a string through SelectedValue, so
+    /// everything below still works with category names.
+    /// </summary>
+    public ObservableCollection<CategoryChip> Categories { get; } = [];
 
     // Cards are materialized page by page. Pages are read straight from SQLite
     // so a large library never sits fully in memory.
@@ -379,19 +385,33 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         var names = new List<string> { "全部" };
         names.AddRange(_db.GetAllCategories());
+        var marks = _db.GetCategoryMarks();
 
-        for (var i = Categories.Count - 1; i >= 0; i--)
-        {
-            if (!names.Contains(Categories[i]))
-                Categories.RemoveAt(i);
-        }
+        // Keep the chip objects that already exist: replacing them would drop
+        // the ListBox selection for a moment and make the brushes flicker.
+        var existing = new Dictionary<string, CategoryChip>(StringComparer.Ordinal);
+        foreach (var chip in Categories)
+            existing[chip.Name] = chip;
+        var target = new List<CategoryChip>(names.Count);
+        foreach (var name in names)
+            target.Add(existing.TryGetValue(name, out var chip) ? chip : new CategoryChip(name));
 
-        for (var i = 0; i < names.Count; i++)
+        for (var i = 0; i < target.Count; i++)
         {
             if (i >= Categories.Count)
-                Categories.Add(names[i]);
-            else if (Categories[i] != names[i])
-                Categories.Insert(i, names[i]);
+                Categories.Add(target[i]);
+            else if (!ReferenceEquals(Categories[i], target[i]))
+                Categories[i] = target[i];
+        }
+
+        while (Categories.Count > target.Count)
+            Categories.RemoveAt(Categories.Count - 1);
+
+        foreach (var chip in Categories)
+        {
+            var mark = marks.GetValueOrDefault(chip.Name);
+            chip.Color = mark?.Color ?? "";
+            chip.StartsSection = mark?.StartsSection ?? false;
         }
     }
 
@@ -1276,12 +1296,55 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         dialog.Owner = Application.Current.MainWindow;
         if (dialog.ShowDialog() == true && !string.IsNullOrWhiteSpace(dialog.Result))
         {
-            if (!Categories.Contains(dialog.Result))
+            if (Categories.All(c => c.Name != dialog.Result))
+                Categories.Add(new CategoryChip(dialog.Result));
+            SelectedCategory = dialog.Result;
+        }
+    }
+
+    /// <summary>
+    /// Opens the marker dialog for one category: colour, section divider and
+    /// its place in the list.
+    ///
+    /// A move is applied to the whole list because a slot only means something
+    /// relative to the others; colour and divider are stored per name, so they
+    /// survive the category being renamed with its last script.
+    /// </summary>
+    public void EditCategoryStyle(CategoryChip? chip)
+    {
+        // 全部 is a pseudo chip: there is no category to mark.
+        if (chip == null || chip.Name == "全部")
+            return;
+
+        var order = Categories.Where(c => c.Name != "全部").Select(c => c.Name).ToList();
+        var index = order.IndexOf(chip.Name);
+        if (index < 0)
+            return;
+
+        var dialog = new Views.CategoryStyleDialog(
+            chip.Name, chip.Color, chip.StartsSection,
+            canMoveUp: index > 0,
+            canMoveDown: index < order.Count - 1)
+        {
+            Owner = Application.Current.MainWindow,
+        };
+
+        if (dialog.ShowDialog() != true)
+            return;
+
+        _db.SaveCategoryMark(chip.Name, dialog.SelectedColor, dialog.StartsSection);
+
+        if (dialog.Move != Views.CategoryMove.None)
+        {
+            var target = dialog.Move == Views.CategoryMove.Up ? index - 1 : index + 1;
+            if (target >= 0 && target < order.Count)
             {
-                Categories.Add(dialog.Result);
-                SelectedCategory = dialog.Result;
+                (order[index], order[target]) = (order[target], order[index]);
+                _db.SaveCategoryOrder(order);
             }
         }
+
+        LoadCategories();
     }
 
     // ─── Data location (shared between Windows accounts) ────────────────

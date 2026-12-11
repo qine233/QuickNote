@@ -74,14 +74,41 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <!-- Tight box, restrained radius: with many categories a
-                             pill shape turns the list into a field of bubbles. -->
-                        <Border x:Name="bg" CornerRadius="7"
-                                Margin="0,0,5,5" Padding="9,3"
-                                Background="{StaticResource BgInputBrush}">
-                            <ContentPresenter x:Name="content"
-                                              VerticalAlignment="Center" />
-                        </Border>
+                        <StackPanel Orientation="Horizontal">
+                            <!-- Section divider: one hairline in front of the first
+                                 chip of a group, the cheapest way to keep twenty
+                                 categories readable. -->
+                            <Rectangle x:Name="divider" Width="1"
+                                       Fill="{StaticResource DividerBrush}"
+                                       Margin="0,3,8,7"
+                                       Visibility="{Binding StartsSection,
+                                           Converter={StaticResource BoolToVis}}" />
+                            <!-- Tight box, restrained radius: with many categories a
+                                 pill shape turns the list into a field of bubbles. -->
+                            <Border x:Name="bg" CornerRadius="7"
+                                    Margin="0,0,5,5"
+                                    Background="{StaticResource BgInputBrush}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <!-- The colour is a tab on the left edge, not a
+                                         filled button: a screen of coloured boxes is
+                                         harder to scan than quiet grey chips, and the
+                                         tab is enough to spot a frequent category. -->
+                                    <Rectangle x:Name="swatch" Grid.Column="0"
+                                               Width="3" RadiusX="1.5" RadiusY="1.5"
+                                               Margin="4,4,0,4"
+                                               Fill="{Binding ColorBrush}"
+                                               Visibility="{Binding HasColor,
+                                                   Converter={StaticResource BoolToVis}}" />
+                                    <ContentPresenter x:Name="content" Grid.Column="1"
+                                                      Margin="9,3"
+                                                      VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="bg" Property="Background" Value="#DEDEE3" />
@@ -276,7 +303,8 @@
                                   HorizontalScrollBarVisibility="Disabled"
                                   Margin="16,0,12,4">
                         <ListBox ItemsSource="{Binding Categories}"
-                                 SelectedItem="{Binding SelectedCategory}"
+                                 SelectedValuePath="Name"
+                                 SelectedValue="{Binding SelectedCategory, Mode=TwoWay}"
                                  BorderThickness="0" Background="Transparent"
                                  ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -287,11 +315,18 @@
                             </ListBox.ItemsPanel>
                             <ListBox.ItemContainerStyle>
                                 <Style TargetType="ListBoxItem"
-                                       BasedOn="{StaticResource ChipItemStyle}" />
+                                       BasedOn="{StaticResource ChipItemStyle}">
+                                    <Setter Property="ToolTip" Value="右键：标记颜色 / 隔断 / 排序" />
+                                    <!-- Right click opens the marker dialog. It is
+                                         the only way in, so the chip tooltip says
+                                         so. -->
+                                    <EventSetter Event="PreviewMouseRightButtonDown"
+                                                 Handler="CategoryChip_RightClick" />
+                                </Style>
                             </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding}" FontSize="12.5"
+                                    <TextBlock Text="{Binding Name}" FontSize="12.5"
                                                TextTrimming="CharacterEllipsis" />
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
@@ -697,6 +732,7 @@
                                            Margin="2,0,0,6" />
                                 <ComboBox Style="{StaticResource IOSComboBox}"
                                           ItemsSource="{Binding Categories}"
+                                          DisplayMemberPath="Name"
                                           Text="{Binding EditCategory, UpdateSourceTrigger=PropertyChanged}"
                                           IsEditable="True"
                                           MinHeight="38" Margin="0,0,0,14" />
