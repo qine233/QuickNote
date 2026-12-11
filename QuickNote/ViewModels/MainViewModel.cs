@@ -1345,6 +1345,39 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>
+    /// Moves a category to the slot the pointer was dropped on. Indexes count
+    /// the 全部 chip; the stored order does not have it, so everything below is
+    /// shifted by one.
+    ///
+    /// The divider travels with the chip that carries it: a chip marked as a
+    /// section start keeps that mark when it moves, which is what makes the
+    /// reordered list look the way the drop showed it.
+    /// </summary>
+    public void MoveCategory(CategoryChip? chip, int dropIndex)
+    {
+        if (chip == null || chip.Name == "全部")
+            return;
+
+        var order = Categories.Where(c => c.Name != "全部").Select(c => c.Name).ToList();
+        var from = order.IndexOf(chip.Name);
+        if (from < 0)
+            return;
+
+        var insert = Math.Clamp(dropIndex - 1, 0, order.Count);
+        if (insert > from)
+            insert--;   // the slot the chip vacates
+
+        if (insert == from)
+            return;
+
+        order.RemoveAt(from);
+        order.Insert(Math.Clamp(insert, 0, order.Count), chip.Name);
+
+        _db.SaveCategoryOrder(order);
+        LoadCategories();
+    }
+
+    /// <summary>
     /// Opens the marker dialog for one category: colour, section divider and
     /// its place in the list.
     ///

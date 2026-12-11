@@ -49,6 +49,7 @@ public partial class MainWindow : Window
         SetupTrayIcon();
         _dockTimer.Tick += DockTimer_Tick;
         _dragArmTimer.Tick += DragArmTimer_Tick;
+        _chipArmTimer.Tick += ChipArmTimer_Tick;
     }
 
     // No clipboard monitor: the app never reads what you copied elsewhere. The
@@ -105,6 +106,175 @@ public partial class MainWindow : Window
         e.Handled = true;
         _viewModel.EditCategoryStyle(chip);
     }
+
+    // ─── Category drag: 2 s hold, then move ─────────────────────────────
+
+    // Same idea as the script rows, with a shorter hold: a chip is also the
+    // filter trigger, so an ordinary click must never turn into a drag. Two
+    // seconds is long enough that a click never arms it, short enough to feel
+    // like picking a tag up.
+    private const int CategoryArmMilliseconds = 2000;
+    private const string CategoryDragFormat = "QuickNote.CategoryChip";
+
+    private Point _chipPressPoint;
+    private CategoryChip? _chipCandidate;
+    private FrameworkElement? _pressedChip;
+    private DateTime _chipPressAt = DateTime.MinValue;
+
+    private readonly DispatcherTimer _chipArmTimer = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(CategoryArmMilliseconds),
+    };
+
+    private void CategoryChip_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        // A press released outside the list reaches no mouse-up handler, so
+        // clear the previous chip before starting a new one.
+        EndChipPress();
+
+        if (sender is not ListBoxItem { DataContext: CategoryChip chip } || chip.Name == "全部")
+            return;
+
+        _chipCandidate = chip;
+        _pressedChip = sender as FrameworkElement;
+        _chipPressPoint = e.GetPosition(CategoryListHost);
+        _chipPressAt = DateTime.UtcNow;
+
+        _chipArmTimer.Stop();
+        _chipArmTimer.Start();
+    }
+
+    private void CategoryChip_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) => EndChipPress();
+
+    private void ChipArmTimer_Tick(object? sender, EventArgs e)
+    {
+        _chipArmTimer.Stop();
+
+        // The cursor change is the only cue that the hold has armed the drag.
+        if (_chipCandidate != null && _pressedChip != null && Mouse.LeftButton == MouseButtonState.Pressed)
+            _pressedChip.Cursor = Cursors.SizeAll;
+    }
+
+    private void EndChipPress()
+    {
+        _chipArmTimer.Stop();
+
+        if (_pressedChip != null)
+            _pressedChip.Cursor = Cursors.Hand;
+
+        _pressedChip = null;
+        _chipCandidate = null;
+        _chipPressAt = DateTime.MinValue;
+    }
+
+    private void CategoryChip_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_chipCandidate == null)
+            return;
+
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            // Released outside the list, so no mouse-up handler ran.
+            EndChipPress();
+            return;
+        }
+
+        // Holding still is not a drag; the pointer has to move once the hold
+        // has passed.
+        if ((DateTime.UtcNow - _chipPressAt).TotalMilliseconds < CategoryArmMilliseconds)
+            return;
+
+        var position = e.GetPosition(CategoryListHost);
+        if (Math.Abs(position.X - _chipPressPoint.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(position.Y - _chipPressPoint.Y) < SystemParameters.MinimumVerticalDragDistance)
+            return;
+
+        var chip = _chipCandidate;
+        try
+        {
+            DragDrop.DoDragDrop(CategoryListHost, new DataObject(CategoryDragFormat, chip), DragDropEffects.Move);
+        }
+        finally
+        {
+            HideCategoryCaret();
+            EndChipPress();
+        }
+    }
+
+    private void CategoryList_DragOver(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(CategoryDragFormat))
+        {
+            HideCategoryCaret();
+            e.Effects = DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+
+        ShowCategoryCaret(CategoryDropIndex(e.GetPosition(CategoryListHost)));
+        e.Effects = DragDropEffects.Move;
+        e.Handled = true;
+    }
+
+    private void CategoryList_DragLeave(object sender, DragEventArgs e) => HideCategoryCaret();
+
+    private void CategoryList_Drop(object sender, DragEventArgs e)
+    {
+        HideCategoryCaret();
+
+        if (e.Data.GetData(CategoryDragFormat) is not CategoryChip chip)
+            return;
+
+        _viewModel.MoveCategory(chip, CategoryDropIndex(e.GetPosition(CategoryListHost)));
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Insertion index for a pointer position, counting the 全部 chip: the
+    /// first chip whose row starts below the pointer, or whose left half the
+    /// pointer is over, is where the dragged chip lands.
+    /// </summary>
+    private int CategoryDropIndex(Point position)
+    {
+        for (var i = 0; i < CategoryList.Items.Count; i++)
+        {
+            if (CategoryList.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem item)
+                continue;
+
+            var origin = item.TranslatePoint(new Point(0, 0), CategoryListHost);
+            if (position.Y < origin.Y)
+                return i;
+            if (position.Y <= origin.Y + item.ActualHeight &&
+                position.X < origin.X + item.ActualWidth / 2)
+                return i;
+        }
+
+        return CategoryList.Items.Count;
+    }
+
+    private void ShowCategoryCaret(int index)
+    {
+        var count = CategoryList.Items.Count;
+        if (count == 0 ||
+            CategoryList.ItemContainerGenerator.ContainerFromIndex(Math.Min(index, count - 1)) is not ListBoxItem item)
+        {
+            HideCategoryCaret();
+            return;
+        }
+
+        var origin = item.TranslatePoint(new Point(0, 0), CategoryListHost);
+
+        // After the last chip the caret sits on its right edge, otherwise on
+        // the left edge of the chip the drop would push aside.
+        var left = index >= count ? origin.X + item.ActualWidth - 1 : origin.X - 2;
+
+        CategoryDropCaret.Height = Math.Max(8, item.ActualHeight - 6);
+        Canvas.SetLeft(CategoryDropCaret, Math.Max(0, left));
+        Canvas.SetTop(CategoryDropCaret, origin.Y + 3);
+        CategoryDropCaret.Visibility = Visibility.Visible;
+    }
+
+    private void HideCategoryCaret() => CategoryDropCaret.Visibility = Visibility.Collapsed;
 
     /// <summary>
     /// Brings the window back from the tray. With no taskbar button and no
@@ -1143,6 +1313,7 @@ public partial class MainWindow : Window
     {
         _dockTimer.Stop();
         _dragArmTimer.Stop();
+        _chipArmTimer.Stop();
         _trayIcon?.Dispose();
         _viewModel.Dispose();
         base.OnClosed(e);

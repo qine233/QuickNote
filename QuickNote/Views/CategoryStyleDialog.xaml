@@ -56,7 +56,7 @@
 
                 <TextBlock FontSize="11" TextWrapping="Wrap"
                            Foreground="{StaticResource TextHintBrush}" Margin="22,4,0,0"
-                           Text="隔断是一条横线，把这一组分类和前面那一组分开。分类的顺序用下面的上移 / 下移调整。" />
+                           Text="隔断是一条横线，把这一组分类和前面那一组分开。顺序可以用下面的上移 / 下移调整，也可以长按分类按钮 2 秒后拖动。" />
 
                 <CheckBox x:Name="HiddenBox" FontSize="12.5" Margin="2,12,0,0"
                           Content="收纳这个分类（列表里不显示，但仍能被搜索到）" />

@@ -306,10 +306,19 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
                                   Margin="16,0,12,4">
-                        <ListBox ItemsSource="{Binding Categories}"
+                        <!-- Drag-to-reorder: the host is the drop target, the
+                             canvas carries the vertical insertion caret. -->
+                        <Grid x:Name="CategoryListHost" AllowDrop="True" Background="Transparent"
+                              DragOver="CategoryList_DragOver"
+                              DragLeave="CategoryList_DragLeave"
+                              Drop="CategoryList_Drop">
+                        <ListBox x:Name="CategoryList"
+                                 ItemsSource="{Binding Categories}"
                                  SelectedValuePath="Name"
                                  SelectedValue="{Binding SelectedCategory, Mode=TwoWay}"
                                  BorderThickness="0" Background="Transparent"
+                                 PreviewMouseMove="CategoryChip_PreviewMouseMove"
+                                 PreviewMouseLeftButtonUp="CategoryChip_PreviewMouseLeftButtonUp"
                                  ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                             <ListBox.ItemsPanel>
@@ -323,12 +332,15 @@
                             <ListBox.ItemContainerStyle>
                                 <Style TargetType="ListBoxItem"
                                        BasedOn="{StaticResource ChipItemStyle}">
-                                    <Setter Property="ToolTip" Value="右键：标记颜色 / 隔断 / 排序 / 收纳" />
-                                    <!-- Right click opens the marker dialog. It is
-                                         the only way in, so the chip tooltip says
-                                         so. -->
+                                    <Setter Property="ToolTip"
+                                            Value="右键：颜色 / 隔断 / 收纳 · 长按 2 秒可拖动排序" />
+                                    <!-- Right click opens the marker dialog; a
+                                         two second hold arms a drag. Both are
+                                         invisible, so the tooltip names them. -->
                                     <EventSetter Event="PreviewMouseRightButtonDown"
                                                  Handler="CategoryChip_RightClick" />
+                                    <EventSetter Event="PreviewMouseLeftButtonDown"
+                                                 Handler="CategoryChip_PreviewMouseLeftButtonDown" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsHidden}" Value="True">
                                             <Setter Property="Opacity" Value="0.5" />
@@ -343,6 +355,12 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
+                        <Canvas IsHitTestVisible="False">
+                            <Border x:Name="CategoryDropCaret" Width="2"
+                                    Background="{StaticResource PrimaryBrush}"
+                                    CornerRadius="1" Visibility="Collapsed" />
+                        </Canvas>
+                        </Grid>
                     </ScrollViewer>
                 </DockPanel>
 
