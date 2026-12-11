@@ -1323,8 +1323,9 @@ public class DatabaseService : IDisposable
         var scripts = GetAllScripts();
         var exportData = new ExportData
         {
-            Version = "1.0",
+            Version = "1.1",
             ExportTime = DateTime.Now.ToString("o"),
+            Categories = ExportCategories(),
             Scripts = scripts.Select(s => new ExportScript
             {
                 Title = s.Title,
@@ -1356,6 +1357,72 @@ public class DatabaseService : IDisposable
     /// <summary>
     /// Import scripts from a JSON file, restoring images.
     /// </summary>
+    /// <summary>
+    /// The category marks to carry into an export. Rows that hold nothing are
+    /// skipped, so an untouched database still writes a clean file.
+    /// </summary>
+    private List<ExportCategory> ExportCategories()
+    {
+        var list = new List<ExportCategory>();
+
+        using var cmd = CreateCommand();
+        cmd.CommandText = "SELECT Name, Color, StartsSection, SortOrder FROM CategoryMeta ORDER BY Name";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            var color = reader.GetString(1);
+            var section = reader.GetInt64(2) != 0;
+            int? sort = reader.IsDBNull(3) ? null : (int)reader.GetInt64(3);
+
+            if (color.Length == 0 && !section && sort == null)
+                continue;
+
+            list.Add(new ExportCategory
+            {
+                Name = reader.GetString(0),
+                Color = color,
+                StartsSection = section,
+                SortOrder = sort,
+            });
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// Restores the marks from an export without repainting a library that is
+    /// already marked: each column is only filled when the local row is empty.
+    /// A fresh machine gets everything, an established one keeps its colours.
+    /// </summary>
+    private void ImportCategories(IReadOnlyList<ExportCategory> categories)
+    {
+        using var cmd = CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO CategoryMeta (Name, Color, StartsSection, SortOrder)
+            VALUES ($name, $color, $section, $sort)
+            ON CONFLICT(Name) DO UPDATE SET
+                Color = CASE WHEN CategoryMeta.Color = '' THEN excluded.Color ELSE CategoryMeta.Color END,
+                StartsSection = CASE WHEN CategoryMeta.StartsSection = 0 THEN excluded.StartsSection ELSE CategoryMeta.StartsSection END,
+                SortOrder = COALESCE(CategoryMeta.SortOrder, excluded.SortOrder);
+            """;
+        var name = cmd.Parameters.Add("$name", SqliteType.Text);
+        var color = cmd.Parameters.Add("$color", SqliteType.Text);
+        var section = cmd.Parameters.Add("$section", SqliteType.Integer);
+        var sort = cmd.Parameters.Add("$sort", SqliteType.Integer);
+
+        foreach (var category in categories)
+        {
+            if (string.IsNullOrWhiteSpace(category.Name))
+                continue;
+
+            name.Value = category.Name;
+            color.Value = category.Color ?? "";
+            section.Value = category.StartsSection ? 1 : 0;
+            sort.Value = (object?)category.SortOrder ?? DBNull.Value;
+            cmd.ExecuteNonQuery();
+        }
+    }
+
     public int ImportFromJson(string filePath)
     {
         var json = File.ReadAllText(filePath);
@@ -1417,6 +1484,11 @@ public class DatabaseService : IDisposable
                 InsertScriptCore(script);
                 count++;
             }
+
+            // Marks come last: they only decorate categories, so a file that
+            // fails here still leaves every script imported.
+            if (data.Categories is { Count: > 0 })
+                ImportCategories(data.Categories);
         });
         return count;
     }
@@ -1556,9 +1628,25 @@ public sealed record CategoryMark(string Color, bool StartsSection);
 
 public class ExportData
 {
-    public string Version { get; set; } = "1.0";
+    public string Version { get; set; } = "1.1";
     public string ExportTime { get; set; } = "";
     public List<ExportScript> Scripts { get; set; } = [];
+
+    /// <summary>
+    /// Colour, divider flag and slot per category. Null in files written before
+    /// 1.9.1, which is why the importer treats it as optional.
+    /// </summary>
+    public List<ExportCategory>? Categories { get; set; }
+}
+
+public class ExportCategory
+{
+    public string Name { get; set; } = "";
+    public string Color { get; set; } = "";
+    public bool StartsSection { get; set; }
+
+    /// <summary>Null when the category was never moved.</summary>
+    public int? SortOrder { get; set; }
 }
 
 public class ExportScript
