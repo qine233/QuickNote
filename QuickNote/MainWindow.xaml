@@ -322,8 +322,7 @@
                                 <ItemsPanelTemplate>
                                     <!-- A section starts its own row and gets a
                                          horizontal rule in the gap above it. -->
-                                    <controls:SectionWrapPanel SectionGap="10"
-                                                               LineBrush="{StaticResource DividerBrush}" />
+                                    <controls:SectionWrapPanel SectionGap="10" />
                                 </ItemsPanelTemplate>
                             </ListBox.ItemsPanel>
                             <ListBox.ItemContainerStyle>

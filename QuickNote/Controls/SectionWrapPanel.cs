@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -18,7 +19,7 @@ namespace QuickNote.Controls;
 public class SectionWrapPanel : Panel
 {
     private static readonly Brush DefaultLine =
-        Freeze(new SolidColorBrush(Color.FromRgb(0xE5, 0xE5, 0xEA)));
+        Freeze(new SolidColorBrush(Color.FromRgb(0xC7, 0xC7, 0xCC)));
 
     // Y of every rule, filled during arrange and drawn afterwards.
     private readonly List<double> _rules = [];
@@ -147,6 +148,50 @@ public class SectionWrapPanel : Panel
 
     private static bool StartsSection(UIElement child, bool first) =>
         !first && child is FrameworkElement { DataContext: CategoryChip { StartsSection: true } };
+
+    // ─── Reacting to a mark that no binding touches ─────────────────────
+
+    // The row break is decided from StartsSection, and the item template binds
+    // nothing to it, so toggling the divider would otherwise leave the panel's
+    // layout untouched: no new row, no rule, until something else forced a
+    // re-measure. Subscribing keeps the layout honest instead of relying on a
+    // side effect like the colour swatch appearing.
+    protected override void OnVisualChildrenChanged(DependencyObject visualAdded, DependencyObject visualRemoved)
+    {
+        base.OnVisualChildrenChanged(visualAdded, visualRemoved);
+
+        if (visualRemoved is FrameworkElement removed)
+        {
+            removed.DataContextChanged -= Child_DataContextChanged;
+            if (removed.DataContext is INotifyPropertyChanged oldItem)
+                oldItem.PropertyChanged -= Item_PropertyChanged;
+        }
+
+        if (visualAdded is FrameworkElement added)
+        {
+            added.DataContextChanged += Child_DataContextChanged;
+            if (added.DataContext is INotifyPropertyChanged item)
+                item.PropertyChanged += Item_PropertyChanged;
+        }
+    }
+
+    private void Child_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        // Containers get recycled, so follow the item they now show.
+        if (e.OldValue is INotifyPropertyChanged oldItem)
+            oldItem.PropertyChanged -= Item_PropertyChanged;
+        if (e.NewValue is INotifyPropertyChanged newItem)
+            newItem.PropertyChanged += Item_PropertyChanged;
+
+        InvalidateMeasure();
+    }
+
+    private void Item_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // A null name means "everything changed".
+        if (e.PropertyName is null or nameof(CategoryChip.StartsSection))
+            InvalidateMeasure();
+    }
 
     private static Brush Freeze(Brush brush)
     {
