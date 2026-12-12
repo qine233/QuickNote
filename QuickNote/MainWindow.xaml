@@ -322,7 +322,7 @@
                                 <ItemsPanelTemplate>
                                     <!-- A section starts its own row and gets a
                                          horizontal rule in the gap above it. -->
-                                    <controls:SectionWrapPanel SectionGap="10" />
+                                    <controls:SectionWrapPanel SectionGap="12" />
                                 </ItemsPanelTemplate>
                             </ListBox.ItemsPanel>
                             <ListBox.ItemContainerStyle>
@@ -707,6 +707,11 @@
                                Text="{Binding FooterHint}"
                                FontSize="11" Foreground="{StaticResource TextHintBrush}"
                                VerticalAlignment="Center" HorizontalAlignment="Right" />
+                    <!-- The build in the corner: support questions are answered
+                         far faster when the version is on screen. -->
+                    <TextBlock x:Name="VersionLabel" DockPanel.Dock="Right"
+                               FontSize="11" Foreground="{StaticResource TextHintBrush}"
+                               VerticalAlignment="Center" Margin="0,0,10,0" />
                 </DockPanel>
             </Border>
 

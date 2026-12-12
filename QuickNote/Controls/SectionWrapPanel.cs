@@ -19,7 +19,7 @@ namespace QuickNote.Controls;
 public class SectionWrapPanel : Panel
 {
     private static readonly Brush DefaultLine =
-        Freeze(new SolidColorBrush(Color.FromRgb(0xC7, 0xC7, 0xCC)));
+        Freeze(new SolidColorBrush(Color.FromRgb(0xAD, 0xAD, 0xB4)));
 
     // Y of every rule, filled during arrange and drawn afterwards.
     private readonly List<double> _rules = [];
@@ -49,7 +49,7 @@ public class SectionWrapPanel : Panel
         set => SetValue(SectionGapProperty, value);
     }
 
-    private const double LineThickness = 1;
+    private const double LineThickness = 1.5;
 
     protected override Size MeasureOverride(Size availableSize)
     {

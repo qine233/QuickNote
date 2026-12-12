@@ -1382,6 +1382,14 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>
+    /// Raised after a category's marks are written. The chip list regenerates
+    /// its containers on it: a mark change touches no binding the layout
+    /// depends on, and regenerating is the one sure way to get the divider laid
+    /// out again instead of waiting for an unrelated change.
+    /// </summary>
+    public event EventHandler? CategoryMarksChanged;
+
+    /// <summary>
     /// Opens the marker dialog for one category: colour, section divider and
     /// its place in the list.
     ///
@@ -1429,6 +1437,18 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         }
 
         LoadCategories();
+
+        // Nothing in the chip template makes the layout depend on these marks,
+        // so the view is told to rebuild its containers.
+        CategoryMarksChanged?.Invoke(this, EventArgs.Empty);
+
+        var marks = new List<string>();
+        if (!string.IsNullOrEmpty(dialog.SelectedColor)) marks.Add("颜色");
+        if (dialog.StartsSection) marks.Add("隔断");
+        if (dialog.IsHidden) marks.Add("收纳");
+        ShowToast(marks.Count > 0
+            ? $"已保存「{chip.Name}」：{string.Join(" / ", marks)}"
+            : $"已清除「{chip.Name}」的标记");
     }
 
     // ─── Data location (shared between Windows accounts) ────────────────

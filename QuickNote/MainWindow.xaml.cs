@@ -46,6 +46,11 @@ public partial class MainWindow : Window
             new MouseButtonEventHandler(Editor_PreviewMouseDown), handledEventsToo: true);
 
         LoadLogoMark();
+        VersionLabel.Text = $"v{typeof(App).Assembly.GetName().Version?.ToString(3)}";
+
+        // A mark change touches no binding the chip layout depends on, so the
+        // view rebuilds its containers to make sure a new divider is laid out.
+        _viewModel.CategoryMarksChanged += (_, _) => CategoryList.Items.Refresh();
         SetupTrayIcon();
         _dockTimer.Tick += DockTimer_Tick;
         _dragArmTimer.Tick += DragArmTimer_Tick;
