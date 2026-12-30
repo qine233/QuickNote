@@ -27,6 +27,8 @@ public partial class SettingsDialog : Window
 
     public bool SelectedStartWithWindows { get; private set; }
 
+    public bool SelectedRegisterImageViewer { get; private set; }
+
     public string SelectedThemeMode { get; private set; } = "Light";
 
     public string SelectedDensityMode { get; private set; } = "Standard";
@@ -38,6 +40,7 @@ public partial class SettingsDialog : Window
         HotkeyBox.Text = settings.GlobalHotkey ?? "";
         AutoHideCheckBox.IsChecked = settings.AutoHideAfterCopy;
         StartWithWindowsCheckBox.IsChecked = StartupService.IsEnabled();
+        RegisterImageViewerCheckBox.IsChecked = ImageViewerRegistrationService.IsRegistered();
 
         if (string.Equals(settings.ThemeMode, "Dark", StringComparison.OrdinalIgnoreCase))
             ThemeDarkRadio.IsChecked = true;
@@ -261,6 +264,7 @@ public partial class SettingsDialog : Window
 
         SelectedAutoHideAfterCopy = AutoHideCheckBox.IsChecked == true;
         SelectedStartWithWindows = StartWithWindowsCheckBox.IsChecked == true;
+        SelectedRegisterImageViewer = RegisterImageViewerCheckBox.IsChecked == true;
         SelectedThemeMode = ThemeDarkRadio.IsChecked == true ? "Dark" : "Light";
         SelectedDensityMode = DensityCompactRadio.IsChecked == true
             ? "Compact"

@@ -33,8 +33,10 @@ public static class ThemeManager
             SetBrush(resources, "BgSidebarBrush", "#1C1C1E");
             SetBrush(resources, "BgCardBrush", "#2C2C2E");
             SetBrush(resources, "BgInputBrush", "#3A3A3C");
+            SetBrush(resources, "BgInputHoverBrush", "#48484A");
             SetBrush(resources, "BgHoverBrush", "#3A3A3C");
             SetBrush(resources, "BgSelectedBrush", "#1E3A5F");
+            SetBrush(resources, "BgSegmentActiveBrush", "#48484A");
 
             SetBrush(resources, "TextPrimaryBrush", "#F2F2F7");
             SetBrush(resources, "TextSecondaryBrush", "#AEAEB2");
@@ -43,6 +45,8 @@ public static class ThemeManager
 
             SetBrush(resources, "BorderBrush", "#3F3F44");
             SetBrush(resources, "DividerBrush", "#3A3A3E");
+            SetBrush(resources, "WindowBorderBrush", "#55FFFFFF");
+            SetBrush(resources, "ScrollThumbBrush", "#5A5A5E");
             SetBrush(resources, "SearchHighlightBrush", "#7A5B00");
         }
         else
@@ -57,8 +61,10 @@ public static class ThemeManager
             SetBrush(resources, "BgSidebarBrush", "#F2F2F7");
             SetBrush(resources, "BgCardBrush", "#FFFFFF");
             SetBrush(resources, "BgInputBrush", "#E9E9EB");
+            SetBrush(resources, "BgInputHoverBrush", "#DEDEE3");
             SetBrush(resources, "BgHoverBrush", "#F2F2F7");
             SetBrush(resources, "BgSelectedBrush", "#E5F0FF");
+            SetBrush(resources, "BgSegmentActiveBrush", "#FFFFFF");
 
             SetBrush(resources, "TextPrimaryBrush", "#1C1C1E");
             SetBrush(resources, "TextSecondaryBrush", "#6C6C70");
@@ -67,6 +73,8 @@ public static class ThemeManager
 
             SetBrush(resources, "BorderBrush", "#E5E5EA");
             SetBrush(resources, "DividerBrush", "#E5E5EA");
+            SetBrush(resources, "WindowBorderBrush", "#22000000");
+            SetBrush(resources, "ScrollThumbBrush", "#C7C7CC");
             SetBrush(resources, "SearchHighlightBrush", "#FFE08A");
         }
 

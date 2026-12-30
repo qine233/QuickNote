@@ -540,6 +540,11 @@ public partial class MainWindow : Window
         if (sender is Border border && _imageContainers.ContainsKey(border))
         {
             SelectImage(border);
+            if (e.ClickCount == 2 && border.Tag is EditImage info && !string.IsNullOrEmpty(info.FullPath))
+            {
+                var viewer = new Views.ImageViewerWindow(info.FullPath) { Owner = this };
+                viewer.Show();
+            }
             e.Handled = true;
         }
     }

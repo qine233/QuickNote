@@ -56,7 +56,7 @@
                                 <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="bg" Property="Background" Value="White" />
+                                <Setter TargetName="bg" Property="Background" Value="{DynamicResource BgSegmentActiveBrush}" />
                                 <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
                                 <Setter Property="FontWeight" Value="SemiBold" />
                             </Trigger>
@@ -103,7 +103,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bg" Property="Background" Value="#DEDEE3" />
+                                <Setter TargetName="bg" Property="Background" Value="{DynamicResource BgInputHoverBrush}" />
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="bg" Property="Background"
@@ -120,7 +120,7 @@
 
     <!-- Window shell -->
     <Border CornerRadius="16" Background="{DynamicResource BgMainBrush}"
-            BorderBrush="#22000000" BorderThickness="1">
+            BorderBrush="{DynamicResource WindowBorderBrush}" BorderThickness="1">
 
         <Grid>
             <Grid.RowDefinitions>

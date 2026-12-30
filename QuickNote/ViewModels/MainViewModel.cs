@@ -1824,6 +1824,15 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
             }
         }
 
+        if (dialog.SelectedRegisterImageViewer != ImageViewerRegistrationService.IsRegistered())
+        {
+            if (!ImageViewerRegistrationService.TrySetRegistered(dialog.SelectedRegisterImageViewer, out var viewerErr) &&
+                !string.IsNullOrEmpty(viewerErr))
+            {
+                ShowToast($"看图组件注册未生效：{viewerErr}");
+            }
+        }
+
         var scope = dialog.SelectedScope;
         var custom = dialog.SelectedCustomDirectory;
         var target = scope switch

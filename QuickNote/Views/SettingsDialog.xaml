@@ -54,6 +54,10 @@
 
                     <CheckBox x:Name="StartWithWindowsCheckBox" FontSize="13"
                               Content="开机自动启动（静默隐藏到系统托盘）"
+                              Margin="0,0,0,8" />
+
+                    <CheckBox x:Name="RegisterImageViewerCheckBox" FontSize="13"
+                              Content="注册为 Windows 轻量看图工具（右键「用 QuickNote 看图」/ 打开方式）"
                               Margin="0,0,0,6" />
 
                     <!-- ════ 外观与可读性 ════════════════════════════════════ -->

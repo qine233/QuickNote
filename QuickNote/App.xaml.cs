@@ -28,8 +28,42 @@ public partial class App : Application
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
 
+        // Ultra-fast standalone image viewer path: skips SQLite, MainViewModel,
+        // and MainWindow completely so images open instantly even on slow VMs.
+        var viewImagePath = ResolveImageViewerArg(e.Args);
+        if (viewImagePath != null)
+        {
+            var viewer = new Views.ImageViewerWindow(viewImagePath);
+            MainWindow = viewer;
+            viewer.Show();
+            return;
+        }
+
         Services.ThemeManager.Apply(Services.AppSettings.Current);
         WriteRunInfo();
+
+        var mainWindow = new MainWindow();
+        MainWindow = mainWindow;
+        mainWindow.Show();
+    }
+
+    private static string? ResolveImageViewerArg(string[] args)
+    {
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (args[i].Equals("--view", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                return args[i + 1];
+        }
+
+        // Direct drag/drop onto QuickNote.exe or "Open With" without --view flag.
+        if (args.Length == 1 && !args[0].StartsWith('-') &&
+            Services.FastImageDecoder.IsSupportedImage(args[0]) &&
+            File.Exists(args[0]))
+        {
+            return args[0];
+        }
+
+        return null;
     }
 
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
