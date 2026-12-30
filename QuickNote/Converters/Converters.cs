@@ -75,15 +75,42 @@ public class PathToImageSourceConverter : IValueConverter
         return LoadThumbnail(value as string);
     }
 
+    private const int MaxCachedThumbnails = 96;
+    private static readonly object CacheLock = new();
+    private static readonly Dictionary<string, LinkedListNode<(string Key, BitmapImage Image)>> ThumbnailCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly LinkedList<(string Key, BitmapImage Image)> ThumbnailLru = new();
+
     /// <summary>
     /// Reads the bytes first: binding Image.Source to a path string lets WPF
     /// decode via UriSource, which keeps the file handle alive and blocks
     /// deleting an image while its thumbnail is still on screen.
+    /// Results are cached in a bounded LRU map keyed by path, width, and mtime.
     /// </summary>
     internal static BitmapImage? LoadThumbnail(string? path, int decodePixelWidth = 240)
     {
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             return null;
+
+        long ticks;
+        try
+        {
+            ticks = File.GetLastWriteTimeUtc(path).Ticks;
+        }
+        catch
+        {
+            return null;
+        }
+
+        var cacheKey = $"{path}|{decodePixelWidth}|{ticks}";
+        lock (CacheLock)
+        {
+            if (ThumbnailCache.TryGetValue(cacheKey, out var node))
+            {
+                ThumbnailLru.Remove(node);
+                ThumbnailLru.AddFirst(node);
+                return node.Value.Image;
+            }
+        }
 
         try
         {
@@ -96,11 +123,35 @@ public class PathToImageSourceConverter : IValueConverter
             bmp.DecodePixelWidth = decodePixelWidth;
             bmp.EndInit();
             bmp.Freeze();
+
+            lock (CacheLock)
+            {
+                if (!ThumbnailCache.ContainsKey(cacheKey))
+                {
+                    var node = ThumbnailLru.AddFirst((cacheKey, bmp));
+                    ThumbnailCache[cacheKey] = node;
+                    while (ThumbnailLru.Count > MaxCachedThumbnails && ThumbnailLru.Last is { } oldest)
+                    {
+                        ThumbnailLru.RemoveLast();
+                        ThumbnailCache.Remove(oldest.Value.Key);
+                    }
+                }
+            }
+
             return bmp;
         }
         catch
         {
             return null;
+        }
+    }
+
+    internal static void ClearThumbnailCache()
+    {
+        lock (CacheLock)
+        {
+            ThumbnailCache.Clear();
+            ThumbnailLru.Clear();
         }
     }
 

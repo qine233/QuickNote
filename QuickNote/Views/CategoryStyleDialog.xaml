@@ -1,29 +1,25 @@
 <Window x:Class="QuickNote.Views.CategoryStyleDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="分类标记"
-        Width="360" Height="500"
+        Title="分类管理"
+        Width="390" Height="600"
         WindowStartupLocation="CenterOwner"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
         FontFamily="{StaticResource AppFont}"
-        Foreground="{StaticResource TextPrimaryBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
         TextOptions.TextFormattingMode="Display"
         UseLayoutRounding="True"
         ResizeMode="NoResize"
         ShowInTaskbar="False">
 
-    <Border CornerRadius="16" Background="{StaticResource BgCardBrush}"
-            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+    <Border CornerRadius="16" Background="{DynamicResource BgCardBrush}"
+            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
             Padding="22,18">
         <DockPanel>
             <TextBlock x:Name="Heading" DockPanel.Dock="Top"
-                       Text="分类标记" FontSize="17" FontWeight="SemiBold" />
-
-            <TextBlock DockPanel.Dock="Top" FontSize="11.5" TextWrapping="Wrap"
-                       Foreground="{StaticResource TextHintBrush}" Margin="0,6,0,4"
-                       Text="颜色只画在按钮左边缘的一小条上，用来认分类，不会把整个按钮涂满。" />
+                       Text="分类管理" FontSize="17" FontWeight="SemiBold" />
 
             <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal"
                         HorizontalAlignment="Right" Margin="0,14,0,0">
@@ -38,33 +34,65 @@
                         Style="{StaticResource PrimaryButton}" Click="Ok_Click" />
             </StackPanel>
 
-            <StackPanel>
-                <DockPanel Margin="0,14,0,8">
-                    <Button DockPanel.Dock="Right" Content="无标记"
-                            Style="{StaticResource TintButton}"
-                            FontSize="11.5" Padding="8,2"
-                            Click="ClearColor_Click" />
-                    <TextBlock Text="标记颜色" FontSize="12" FontWeight="Medium"
-                               Foreground="{StaticResource TextSecondaryBrush}"
-                               VerticalAlignment="Center" />
-                </DockPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
+                <StackPanel>
+                    <!-- 标记颜色 -->
+                    <DockPanel Margin="0,6,0,8">
+                        <Button DockPanel.Dock="Right" Content="无标记"
+                                Style="{StaticResource TintButton}"
+                                FontSize="11.5" Padding="8,2"
+                                Click="ClearColor_Click" />
+                        <TextBlock Text="标记颜色" FontSize="12" FontWeight="Medium"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center" />
+                    </DockPanel>
 
-                <WrapPanel x:Name="Palette" />
+                    <WrapPanel x:Name="Palette" />
 
-                <CheckBox x:Name="SectionBox" FontSize="12.5" Margin="2,12,0,0"
-                          Content="在这个分类前加一条隔断" />
+                    <CheckBox x:Name="SectionBox" FontSize="12.5" Margin="2,10,0,0"
+                              Content="在这个分类前加一条隔断" />
 
-                <TextBlock FontSize="11" TextWrapping="Wrap"
-                           Foreground="{StaticResource TextHintBrush}" Margin="22,4,0,0"
-                           Text="隔断是一条横线，把这一组分类和前面那一组分开。顺序可以用下面的上移 / 下移调整，也可以长按分类按钮 2 秒后拖动。" />
+                    <TextBlock FontSize="11" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextHintBrush}" Margin="22,4,0,0"
+                               Text="隔断是一条横线，把这一组分类和前面那一组分开。顺序可用上移 / 下移，或长按分类按钮约 0.5 秒后拖动。" />
 
-                <CheckBox x:Name="HiddenBox" FontSize="12.5" Margin="2,12,0,0"
-                          Content="收纳这个分类（列表里不显示，但仍能被搜索到）" />
+                    <CheckBox x:Name="HiddenBox" FontSize="12.5" Margin="2,12,0,0"
+                              Content="收纳这个分类（列表里不显示，但仍能被搜索到）" />
 
-                <TextBlock FontSize="11" TextWrapping="Wrap"
-                           Foreground="{StaticResource TextHintBrush}" Margin="22,4,0,0"
-                           Text="收纳后按钮不再占位置，也不计入「全部」；搜索话术时照样能搜到。用分类栏右上角的「已收纳」随时把它们调出来。" />
-            </StackPanel>
+                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,16,0,14" />
+
+                    <!-- 重命名 / 合并 -->
+                    <TextBlock Text="重命名或合并到已有分类" FontSize="12" FontWeight="Medium"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Margin="0,0,0,6" />
+                    <DockPanel>
+                        <Button x:Name="RenameMergeButton" DockPanel.Dock="Right"
+                                Content="重命名" Height="36" Padding="12,0" Margin="8,0,0,0"
+                                Style="{StaticResource SecondaryButton}"
+                                Click="RenameOrMerge_Click" />
+                        <ComboBox x:Name="TargetCategoryBox"
+                                  Style="{StaticResource IOSComboBox}"
+                                  IsEditable="True"
+                                  MinHeight="36"
+                                  TextBoxBase.TextChanged="TargetCategoryBox_TextChanged" />
+                    </DockPanel>
+                    <TextBlock x:Name="RenameHintText" FontSize="11" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextHintBrush}" Margin="2,5,0,0"
+                               Text="输入新名称即可重命名；选择或输入已有分类名，将把本分类话术合并过去。" />
+
+                    <!-- 导出与删除 -->
+                    <DockPanel Margin="0,14,0,0">
+                        <Button Content="导出此分类 (.qnb)" Height="32" Padding="12,0"
+                                Style="{StaticResource TintButton}"
+                                Click="ExportCategory_Click" />
+                        <Button Content="删除分类…" Height="32" Padding="12,0"
+                                HorizontalAlignment="Right"
+                                Style="{StaticResource TintButton}"
+                                Foreground="{DynamicResource DangerBrush}"
+                                Click="DeleteCategory_Click" />
+                    </DockPanel>
+                </StackPanel>
+            </ScrollViewer>
         </DockPanel>
     </Border>
 </Window>

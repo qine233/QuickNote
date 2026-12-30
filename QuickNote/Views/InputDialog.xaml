@@ -2,27 +2,31 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="输入"
-        Width="360" Height="188"
+        Width="370" Height="196"
         WindowStartupLocation="CenterOwner"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
         FontFamily="{StaticResource AppFont}"
-        Foreground="{StaticResource TextPrimaryBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
         TextOptions.TextFormattingMode="Display"
         UseLayoutRounding="True"
         ResizeMode="NoResize"
         ShowInTaskbar="False">
 
-    <Border CornerRadius="16" Background="{StaticResource BgCardBrush}"
-            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+    <Border CornerRadius="16" Background="{DynamicResource BgCardBrush}"
+            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
             Padding="20,18">
         <StackPanel>
             <TextBlock x:Name="PromptText" Text="请输入：" FontSize="15"
-                       FontWeight="SemiBold" Margin="0,0,0,12" />
+                       FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,12" />
             <TextBox x:Name="InputBox" Style="{StaticResource IOSTextBox}"
                      MinHeight="38" FontSize="13"
                      KeyDown="InputBox_KeyDown" />
+            <ComboBox x:Name="SuggestionBox" Style="{StaticResource IOSComboBox}"
+                      IsEditable="True" MinHeight="38" FontSize="13"
+                      Visibility="Collapsed"
+                      PreviewKeyDown="InputBox_KeyDown" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
                 <Button Content="取消" Width="72" Height="32"
                         Style="{StaticResource SecondaryButton}"

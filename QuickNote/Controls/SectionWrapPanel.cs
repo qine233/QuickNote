@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -7,14 +6,12 @@ using QuickNote.Models;
 namespace QuickNote.Controls;
 
 /// <summary>
-/// Wraps chips like a WrapPanel, but a chip marked <see cref="CategoryChip.StartsSection"/>
-/// begins a new line, with a hairline drawn in the gap above that line.
+/// Wraps chips like a WrapPanel, but a chip with <see cref="StartsSectionProperty"/>
+/// set to <c>true</c> begins a new line, with a hairline drawn in the gap above it.
 ///
-/// The divider is horizontal because the sections are rows of tags: a vertical
-/// mark between two chips would only separate two neighbours in the same line,
-/// which is not what "this group ends here" means. The panel keeps the single
-/// ListBox and its selection intact, which grouping the data into several
-/// lists would not.
+/// Using an attached DependencyProperty with AffectsParentMeasure/AffectsParentArrange
+/// guarantees WPF's layout system re-measures, re-arranges, and re-renders immediately
+/// whenever <see cref="CategoryChip.StartsSection"/> changes.
 /// </summary>
 public class SectionWrapPanel : Panel
 {
@@ -23,6 +20,19 @@ public class SectionWrapPanel : Panel
 
     // Y of every rule, filled during arrange and drawn afterwards.
     private readonly List<double> _rules = [];
+
+    public static readonly DependencyProperty StartsSectionProperty = DependencyProperty.RegisterAttached(
+        "StartsSection",
+        typeof(bool),
+        typeof(SectionWrapPanel),
+        new FrameworkPropertyMetadata(
+            false,
+            FrameworkPropertyMetadataOptions.AffectsParentMeasure |
+            FrameworkPropertyMetadataOptions.AffectsParentArrange));
+
+    public static bool GetStartsSection(DependencyObject obj) => (bool)obj.GetValue(StartsSectionProperty);
+
+    public static void SetStartsSection(DependencyObject obj, bool value) => obj.SetValue(StartsSectionProperty, value);
 
     public static readonly DependencyProperty LineBrushProperty = DependencyProperty.Register(
         nameof(LineBrush),
@@ -40,7 +50,7 @@ public class SectionWrapPanel : Panel
         nameof(SectionGap),
         typeof(double),
         typeof(SectionWrapPanel),
-        new FrameworkPropertyMetadata(9.0, FrameworkPropertyMetadataOptions.AffectsMeasure));
+        new FrameworkPropertyMetadata(12.0, FrameworkPropertyMetadataOptions.AffectsMeasure));
 
     /// <summary>Empty space above a rule, in device independent pixels.</summary>
     public double SectionGap
@@ -60,7 +70,7 @@ public class SectionWrapPanel : Panel
 
         foreach (UIElement child in InternalChildren)
         {
-            if (StartsSection(child, first))
+            if (ShouldStartSection(child, first))
             {
                 if (x > 0)
                 {
@@ -101,7 +111,7 @@ public class SectionWrapPanel : Panel
 
         foreach (UIElement child in InternalChildren)
         {
-            if (StartsSection(child, first))
+            if (ShouldStartSection(child, first))
             {
                 if (x > 0)
                 {
@@ -139,58 +149,26 @@ public class SectionWrapPanel : Panel
         if (_rules.Count == 0)
             return;
 
-        var pen = new Pen(LineBrush, LineThickness);
+        var pen = new Pen(LineBrush ?? DefaultLine, LineThickness);
         pen.Freeze();
 
+        var width = ActualWidth;
+        if (width <= 0)
+            return;
+
         foreach (var y in _rules)
-            dc.DrawLine(pen, new Point(0, y), new Point(ActualWidth, y));
+            dc.DrawLine(pen, new Point(0, y), new Point(width, y));
     }
 
-    private static bool StartsSection(UIElement child, bool first) =>
-        !first && child is FrameworkElement { DataContext: CategoryChip { StartsSection: true } };
-
-    // ─── Reacting to a mark that no binding touches ─────────────────────
-
-    // The row break is decided from StartsSection, and the item template binds
-    // nothing to it, so toggling the divider would otherwise leave the panel's
-    // layout untouched: no new row, no rule, until something else forced a
-    // re-measure. Subscribing keeps the layout honest instead of relying on a
-    // side effect like the colour swatch appearing.
-    protected override void OnVisualChildrenChanged(DependencyObject visualAdded, DependencyObject visualRemoved)
+    private static bool ShouldStartSection(UIElement child, bool first)
     {
-        base.OnVisualChildrenChanged(visualAdded, visualRemoved);
+        if (first)
+            return false;
 
-        if (visualRemoved is FrameworkElement removed)
-        {
-            removed.DataContextChanged -= Child_DataContextChanged;
-            if (removed.DataContext is INotifyPropertyChanged oldItem)
-                oldItem.PropertyChanged -= Item_PropertyChanged;
-        }
+        if (GetStartsSection(child))
+            return true;
 
-        if (visualAdded is FrameworkElement added)
-        {
-            added.DataContextChanged += Child_DataContextChanged;
-            if (added.DataContext is INotifyPropertyChanged item)
-                item.PropertyChanged += Item_PropertyChanged;
-        }
-    }
-
-    private void Child_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
-    {
-        // Containers get recycled, so follow the item they now show.
-        if (e.OldValue is INotifyPropertyChanged oldItem)
-            oldItem.PropertyChanged -= Item_PropertyChanged;
-        if (e.NewValue is INotifyPropertyChanged newItem)
-            newItem.PropertyChanged += Item_PropertyChanged;
-
-        InvalidateMeasure();
-    }
-
-    private void Item_PropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        // A null name means "everything changed".
-        if (e.PropertyName is null or nameof(CategoryChip.StartsSection))
-            InvalidateMeasure();
+        return child is FrameworkElement { DataContext: CategoryChip { StartsSection: true } };
     }
 
     private static Brush Freeze(Brush brush)

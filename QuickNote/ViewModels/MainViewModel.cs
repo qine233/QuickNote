@@ -31,6 +31,9 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     /// </summary>
     public ObservableCollection<CategoryChip> Categories { get; } = [];
 
+    /// <summary>Category names excluding the pseudo "全部" chip, for the edit ComboBox.</summary>
+    public ObservableCollection<string> EditableCategories { get; } = [];
+
     private bool _showHiddenCategories;
     /// <summary>While true, tucked-away categories are shown (dimmed) so they can be marked again.</summary>
     public bool ShowHiddenCategories
@@ -204,7 +207,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         ? _indexTruncated
             ? $"文件较多，仅显示前 {MaxIndexedFiles} 个"
             : "点击文件即可复制 · 右键文件夹可移除"
-        : "点击复制 · 长按 3.5 秒可拖动排序 · 右键插入 / 编辑";
+        : "点击复制 · 拖把手或长按排序 · ↑↓回车快选";
 
     // ─── Edit dialog state ──────────────────────────────────────────────
 
@@ -247,7 +250,171 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     /// Whether rows may be dragged into a new order. Search results are a
     /// filtered subset, so dropping inside them would have no clear meaning.
     /// </summary>
-    public bool CanReorder => !IsSearching;
+    public bool CanReorder => !IsSearching && !IsBatchMode;
+
+    // ─── Batch mode state ───────────────────────────────────────────────
+
+    private bool _isBatchMode;
+    public bool IsBatchMode
+    {
+        get => _isBatchMode;
+        set
+        {
+            if (_isBatchMode == value) return;
+            _isBatchMode = value;
+            if (!value)
+                ClearBatchSelection();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(CanReorder));
+            UpdateBatchState();
+        }
+    }
+
+    public int SelectedBatchCount => Scripts.Count(s => s.IsBatchSelected);
+
+    public bool HasBatchSelection => SelectedBatchCount > 0;
+
+    public string BatchSummaryText => $"已选 {SelectedBatchCount} 条";
+
+    public void ToggleScriptSelection(Script? script)
+    {
+        if (script == null) return;
+        script.IsBatchSelected = !script.IsBatchSelected;
+        UpdateBatchState();
+    }
+
+    private void ClearBatchSelection()
+    {
+        foreach (var s in Scripts)
+            s.IsBatchSelected = false;
+    }
+
+    private void UpdateBatchState()
+    {
+        OnPropertyChanged(nameof(SelectedBatchCount));
+        OnPropertyChanged(nameof(HasBatchSelection));
+        OnPropertyChanged(nameof(BatchSummaryText));
+    }
+
+    private void SelectAllOrNoneBatch()
+    {
+        if (Scripts.Count == 0) return;
+        var allSelected = Scripts.All(s => s.IsBatchSelected);
+        foreach (var s in Scripts)
+            s.IsBatchSelected = !allSelected;
+        UpdateBatchState();
+    }
+
+    private void BatchMoveCategory()
+    {
+        var selected = Scripts.Where(s => s.IsBatchSelected).ToList();
+        if (selected.Count == 0)
+        {
+            ShowToast("请先勾选要移动的话术");
+            return;
+        }
+
+        var dialog = new Views.InputDialog(
+            $"将已选 {selected.Count} 条话术移动到分类（可选择已有分类或输入新分类，留空为未分类）：",
+            suggestions: EditableCategories)
+        {
+            Owner = Application.Current.MainWindow,
+        };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        var target = dialog.Result?.Trim() ?? "";
+        if (target == "全部")
+            target = "";
+
+        var moved = _db.MoveScriptsToCategory(selected.Select(s => s.Id).ToList(), target);
+        IsBatchMode = false;
+        RefreshAll(preserveScroll: true);
+        ShowToast(string.IsNullOrEmpty(target)
+            ? $"已将 {moved} 条话术移至未分类"
+            : $"已将 {moved} 条话术移至「{target}」");
+    }
+
+    private async void BatchExport()
+    {
+        var selected = Scripts.Where(s => s.IsBatchSelected).ToList();
+        if (selected.Count == 0)
+        {
+            ShowToast("请先勾选要导出的话术");
+            return;
+        }
+
+        var dialog = new SaveFileDialog
+        {
+            Title = $"导出已选 {selected.Count} 条话术",
+            Filter = "QuickNote 备份包|*.qnb",
+            FileName = $"话术精选_{DateTime.Now:yyyyMMdd_HHmmss}.qnb",
+        };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        var path = dialog.FileName;
+        var usedCats = selected
+            .Select(s => s.Category)
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .ToHashSet(StringComparer.Ordinal);
+
+        BusyHeading = "正在导出";
+        ImportStatus = $"正在打包已选的 {selected.Count} 条话术与图片…";
+        IsImporting = true;
+        try
+        {
+            var count = await Task.Run(() =>
+            {
+                using var db = new DatabaseService(_db.DataDirectory);
+                var cats = db.ExportCategories().Where(c => usedCats.Contains(c.Name)).ToList();
+                return QnbArchiveService.ExportScripts(db, selected, cats, "selection", path);
+            });
+
+            IsBatchMode = false;
+            ShowToast($"已导出 {count} 条话术到：{Path.GetFileName(path)}");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"导出失败：{ex.Message}", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            IsImporting = false;
+        }
+    }
+
+    private void BatchDelete()
+    {
+        var selected = Scripts.Where(s => s.IsBatchSelected).ToList();
+        if (selected.Count == 0)
+        {
+            ShowToast("请先勾选要删除的话术");
+            return;
+        }
+
+        var confirm = MessageBox.Show(
+            $"确定删除已勾选的 {selected.Count} 条话术吗？\n删除前会自动备份数据库，图片文件仍保留在 images/。",
+            "确认批量删除",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (confirm != MessageBoxResult.Yes)
+            return;
+
+        var backup = _db.CreateSafetyBackup();
+        if (backup == null)
+        {
+            MessageBox.Show("备份数据库失败，本次未删除任何内容。", "未删除", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var ids = selected.Select(s => s.Id).ToList();
+        var deleted = _db.DeleteScriptsKeepingImages(ids);
+        App.AppendRunInfo($"批量删除: 删除 {deleted} 条, 备份 {backup}");
+        IsBatchMode = false;
+        RefreshAll();
+        ShowToast($"已删除 {deleted} 条话术（已自动备份）");
+    }
 
     // ─── Commands ────────────────────────────────────────────────────────
 
@@ -277,6 +444,11 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     public ICommand RefreshFolderCommand { get; }
     public ICommand CopyFileCommand { get; }
     public ICommand OpenSettingsCommand { get; }
+    public ICommand ToggleBatchModeCommand { get; }
+    public ICommand SelectAllBatchCommand { get; }
+    public ICommand BatchMoveCategoryCommand { get; }
+    public ICommand BatchExportCommand { get; }
+    public ICommand BatchDeleteCommand { get; }
 
     // ─── Constructor ────────────────────────────────────────────────────
 
@@ -310,6 +482,11 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         RefreshFolderCommand = new RelayCommand(LoadFolderIndex);
         CopyFileCommand = new RelayCommand(obj => CopyFile(obj as IndexedFile));
         OpenSettingsCommand = new RelayCommand(_ => OpenSettings());
+        ToggleBatchModeCommand = new RelayCommand(_ => IsBatchMode = !IsBatchMode);
+        SelectAllBatchCommand = new RelayCommand(_ => SelectAllOrNoneBatch());
+        BatchMoveCategoryCommand = new RelayCommand(_ => BatchMoveCategory());
+        BatchExportCommand = new RelayCommand(_ => BatchExport());
+        BatchDeleteCommand = new RelayCommand(_ => BatchDelete());
 
         // Clipboard history loads only when the panel is opened.
         RefreshAll();
@@ -330,59 +507,64 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
 
     // ─── Stored image format sweep ──────────────────────────────────────
 
-    private DispatcherTimer? _imageSweep;
-    private int _sweepChanged;
+    private CancellationTokenSource? _imageSweepCts;
 
     /// <summary>
     /// Convert the WebP pictures that were stored before images were identified
     /// by content, and fix the files the old extension-based store mislabelled.
-    ///
-    /// It runs in small batches at application idle rather than in the
-    /// constructor: on a shared network folder the sweep has to open every
-    /// file, and that must neither delay the first paint nor freeze the list
-    /// while someone is typing.
+    /// Runs once on a background thread and records completion in Meta so
+    /// subsequent startups skip scanning every file in images/.
     /// </summary>
     private void StartImageSweep()
     {
-        _imageSweep = new DispatcherTimer(DispatcherPriority.ApplicationIdle)
-        {
-            Interval = TimeSpan.FromMilliseconds(120),
-        };
-        _imageSweep.Tick += (_, _) =>
+        if (_db.HasCompletedImageSweep())
+            return;
+
+        _imageSweepCts = new CancellationTokenSource();
+        var token = _imageSweepCts.Token;
+        var dispatcher = Application.Current?.Dispatcher;
+
+        _ = Task.Run(() =>
         {
             try
             {
-                var done = _db.SweepStoredImages(64, out var changed);
-                _sweepChanged += changed;
-                if (!done)
+                using var sweepDb = new DatabaseService(_db.DataDirectory);
+                var totalChanged = 0;
+                while (!token.IsCancellationRequested)
+                {
+                    var done = sweepDb.SweepStoredImages(64, out var changed);
+                    totalChanged += changed;
+                    if (done)
+                        break;
+                }
+
+                if (token.IsCancellationRequested)
                     return;
 
-                StopImageSweep();
-                if (_sweepChanged == 0)
-                    return;
+                sweepDb.MarkImageSweepCompleted();
 
-                App.AppendRunInfo($"images: 转成 PNG / 改名 {_sweepChanged} 张");
-                ShowToast($"已把 {_sweepChanged} 张图片转成 PNG，现在粘贴到任何软件都能带上图");
-
-                // Renamed references are picked up by the existing poller,
-                // which waits until no editor is open instead of pulling the
-                // list out from under a half-finished edit.
-                _dataVersion = -1;
+                if (totalChanged > 0)
+                {
+                    App.AppendRunInfo($"images: 转成 PNG / 改名 {totalChanged} 张");
+                    dispatcher?.BeginInvoke(() =>
+                    {
+                        ShowToast($"已把 {totalChanged} 张图片转成 PNG，现在粘贴到任何软件都能带上图");
+                        _dataVersion = -1;
+                    });
+                }
             }
             catch (Exception)
             {
-                // A sweep that cannot finish is not worth repeating, and never
-                // worth an error dialog.
-                StopImageSweep();
+                // A sweep that cannot finish is not worth an error dialog.
             }
-        };
-        _imageSweep.Start();
+        }, token);
     }
 
     private void StopImageSweep()
     {
-        _imageSweep?.Stop();
-        _imageSweep = null;
+        _imageSweepCts?.Cancel();
+        _imageSweepCts?.Dispose();
+        _imageSweepCts = null;
     }
 
     private readonly DispatcherTimer _refreshTimer;
@@ -455,6 +637,11 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
             chip.StartsSection = mark?.StartsSection ?? false;
             chip.IsHidden = mark?.Hidden ?? false;
         }
+
+        // Sync EditableCategories (real categories only, never "全部").
+        EditableCategories.Clear();
+        foreach (var name in all)
+            EditableCategories.Add(name);
     }
 
     private void LoadScripts(bool preserveScroll = false)
@@ -1017,6 +1204,10 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         var above = _insertAbove;
         Script? inserted = null;
 
+        var normalizedCategory = EditCategory.Trim();
+        if (normalizedCategory == "全部")
+            normalizedCategory = "";
+
         try
         {
             if (isNew)
@@ -1025,7 +1216,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
                 {
                     Title = EditTitle.Trim(),
                     Content = content,
-                    Category = EditCategory.Trim(),
+                    Category = normalizedCategory,
                     ImagePaths = imageJson,
                     Segments = segmentsJson,
                 };
@@ -1051,7 +1242,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
                         .ToList();
                     existing.Title = EditTitle.Trim();
                     existing.Content = content;
-                    existing.Category = EditCategory.Trim();
+                    existing.Category = normalizedCategory;
                     existing.ImagePaths = imageJson;
                     existing.Segments = segmentsJson;
                     _db.UpdateScript(existing);
@@ -1156,26 +1347,89 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
-    private void Export()
+    private async void Export()
     {
         var dialog = new SaveFileDialog
         {
-            Title = "导出话术",
-            Filter = "JSON 文件|*.json",
-            FileName = $"话术备份_{DateTime.Now:yyyyMMdd_HHmmss}.json",
+            Title = "导出全部话术",
+            Filter = "QuickNote 备份包|*.qnb|JSON 文件（兼容旧版）|*.json",
+            FileName = $"话术备份_{DateTime.Now:yyyyMMdd_HHmmss}.qnb",
         };
 
-        if (dialog.ShowDialog() == true)
+        if (dialog.ShowDialog() != true)
+            return;
+
+        var path = dialog.FileName;
+        var isJson = Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase);
+
+        BusyHeading = "正在导出";
+        ImportStatus = "正在打包话术与图片，请稍候…";
+        IsImporting = true;
+        try
         {
-            try
+            var count = await Task.Run(() =>
             {
-                _db.ExportToJson(dialog.FileName);
-                ShowToast($"已导出到：{dialog.FileName}");
-            }
-            catch (Exception ex)
+                using var db = new DatabaseService(_db.DataDirectory);
+                if (isJson)
+                {
+                    db.ExportToJson(path);
+                    return db.GetAllScripts().Count;
+                }
+                return QnbArchiveService.ExportAll(db, path);
+            });
+
+            ShowToast($"已导出 {count} 条话术到：{Path.GetFileName(path)}");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"导出失败：{ex.Message}", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            IsImporting = false;
+        }
+    }
+
+    public async void ExportCategory(string category)
+    {
+        if (string.IsNullOrWhiteSpace(category) || category == "全部")
+            return;
+
+        var safeName = string.Concat(category.Split(Path.GetInvalidFileNameChars()));
+        if (string.IsNullOrWhiteSpace(safeName))
+            safeName = "分类备份";
+
+        var dialog = new SaveFileDialog
+        {
+            Title = $"导出分类「{category}」",
+            Filter = "QuickNote 备份包|*.qnb",
+            FileName = $"{safeName}_{DateTime.Now:yyyyMMdd_HHmmss}.qnb",
+        };
+
+        if (dialog.ShowDialog() != true)
+            return;
+
+        var path = dialog.FileName;
+        BusyHeading = "正在导出";
+        ImportStatus = $"正在打包分类「{category}」的话术与图片…";
+        IsImporting = true;
+        try
+        {
+            var count = await Task.Run(() =>
             {
-                MessageBox.Show($"导出失败：{ex.Message}", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+                using var db = new DatabaseService(_db.DataDirectory);
+                return QnbArchiveService.ExportCategory(db, category, path);
+            });
+
+            ShowToast($"已导出分类「{category}」共 {count} 条话术");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"导出失败：{ex.Message}", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            IsImporting = false;
         }
     }
 
@@ -1263,6 +1517,17 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
+    private string _busyHeading = "正在导入";
+    public string BusyHeading
+    {
+        get => _busyHeading;
+        private set
+        {
+            _busyHeading = value;
+            OnPropertyChanged();
+        }
+    }
+
     private string _importStatus = string.Empty;
     public string ImportStatus
     {
@@ -1279,7 +1544,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         var dialog = new OpenFileDialog
         {
             Title = "导入话术",
-            Filter = "所有支持的文件|*.json;*.ebf;*.ebk;*.db;*.sqlite;*.sqlite3;*.xlsx|JSON 文件|*.json|易歪歪备份|*.ebf;*.ebk;*.db;*.sqlite;*.sqlite3|Excel 文件|*.xlsx|所有文件|*.*",
+            Filter = "所有支持的文件|*.qnb;*.json;*.ebf;*.ebk;*.db;*.sqlite;*.sqlite3;*.xlsx|QuickNote 备份包|*.qnb|JSON 文件|*.json|易歪歪备份|*.ebf;*.ebk;*.db;*.sqlite;*.sqlite3|Excel 文件|*.xlsx|所有文件|*.*",
         };
 
         if (dialog.ShowDialog() != true) return;
@@ -1287,39 +1552,53 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         var path = dialog.FileName;
         var ext = Path.GetExtension(path).ToLowerInvariant();
 
+        BusyHeading = "正在导入";
         ImportStatus = "正在导入话术，请稍候…";
         IsImporting = true;
         try
         {
             // Import runs on a pooled thread with its own connection so thousands
             // of inserts and image copies do not freeze the UI thread.
-            var count = await Task.Run(() =>
+            var (count, skipped) = await Task.Run(() =>
             {
-                using var db = new DatabaseService();
+                using var db = new DatabaseService(_db.DataDirectory);
                 var yyb = new YybImportService(db);
-                var imported = ext switch
+                int imported;
+                var skippedCount = 0;
+                if (ext == ".qnb" || QnbArchiveService.IsQnbArchive(path))
                 {
-                    ".json" => db.ImportFromJson(path),
-                    // .ebf and .ebk are the same packed backup under different
-                    // names; ImportBackup decides from the bytes, so a renamed
-                    // or extensionless copy still imports.
-                    ".ebf" or ".ebk" or ".db" or ".sqlite" or ".sqlite3" => yyb.ImportBackup(path),
-                    ".xlsx" => yyb.ImportFromExcel(path),
-                    ".xls" => throw new NotSupportedException(
-                        "暂不支持旧版 .xls，请在 Excel 中另存为 .xlsx 后再导入。"),
-                    // Anything else: let the content decide. A backup renamed
-                    // to .zip, or a database with no extension, still imports.
-                    _ => yyb.ImportBackup(path),
-                };
+                    imported = QnbArchiveService.Import(db, path, skipDuplicates: true, out skippedCount);
+                }
+                else
+                {
+                    imported = ext switch
+                    {
+                        ".json" => db.ImportFromJson(path),
+                        // .ebf and .ebk are the same packed backup under different
+                        // names; ImportBackup decides from the bytes, so a renamed
+                        // or extensionless copy still imports.
+                        ".ebf" or ".ebk" or ".db" or ".sqlite" or ".sqlite3" => yyb.ImportBackup(path),
+                        ".xlsx" => yyb.ImportFromExcel(path),
+                        ".xls" => throw new NotSupportedException(
+                            "暂不支持旧版 .xls，请在 Excel 中另存为 .xlsx 后再导入。"),
+                        // Anything else: let the content decide. A backup renamed
+                        // to .zip, or a database with no extension, still imports.
+                        _ => yyb.ImportBackup(path),
+                    };
+                }
 
                 // Imported rows carry the source file's numbering, which would
                 // leave no room to insert between them later.
                 db.NormalizeSortOrders();
-                return imported;
+                return (imported, skippedCount);
             });
 
             RefreshAll();
-            var note = ext == ".xlsx" ? "（Excel 不含图片）" : "";
+            var note = ext == ".xlsx"
+                ? "（Excel 不含图片）"
+                : skipped > 0
+                    ? $"（已自动跳过 {skipped} 条重复）"
+                    : "";
             ShowToast($"已导入 {count} 条话术{note}");
         }
         catch (NotSupportedException ex)
@@ -1387,7 +1666,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     /// depends on, and regenerating is the one sure way to get the divider laid
     /// out again instead of waiting for an unrelated change.
     /// </summary>
-    public event EventHandler? CategoryMarksChanged;
+    public event EventHandler<CategoryChip?>? CategoryMarksChanged;
 
     /// <summary>
     /// Opens the marker dialog for one category: colour, section divider and
@@ -1411,13 +1690,70 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         var dialog = new Views.CategoryStyleDialog(
             chip.Name, chip.Color, chip.StartsSection, chip.IsHidden,
             canMoveUp: index > 0,
-            canMoveDown: index < order.Count - 1)
+            canMoveDown: index < order.Count - 1,
+            otherCategories: EditableCategories)
         {
             Owner = Application.Current.MainWindow,
         };
 
         if (dialog.ShowDialog() != true)
             return;
+
+        switch (dialog.Action)
+        {
+            case Views.CategoryDialogAction.RenameOrMerge:
+            {
+                var target = dialog.TargetCategoryName.Trim();
+                var existed = EditableCategories.Contains(target);
+                var moved = _db.RenameOrMergeCategory(chip.Name, target);
+                if (SelectedCategory == chip.Name)
+                    _selectedCategory = target;
+                RefreshAll();
+                OnPropertyChanged(nameof(SelectedCategory));
+                CategoryMarksChanged?.Invoke(this, Categories.FirstOrDefault(c => c.Name == target));
+                ShowToast(existed
+                    ? $"已将「{chip.Name}」的 {moved} 条话术合并到「{target}」"
+                    : $"已重命名为「{target}」（更新 {moved} 条话术）");
+                return;
+            }
+            case Views.CategoryDialogAction.DeleteUncategorize:
+            {
+                var count = _db.DeleteCategory(chip.Name, deleteScripts: false);
+                if (SelectedCategory == chip.Name)
+                    _selectedCategory = "全部";
+                RefreshAll();
+                OnPropertyChanged(nameof(SelectedCategory));
+                CategoryMarksChanged?.Invoke(this, null);
+                ShowToast($"已删除分类「{chip.Name}」，{count} 条话术已移至未分类");
+                return;
+            }
+            case Views.CategoryDialogAction.DeleteWithScripts:
+            {
+                var backup = _db.CreateSafetyBackup();
+                if (backup == null)
+                {
+                    MessageBox.Show(
+                        "备份数据库失败，本次未删除任何内容。",
+                        "未删除", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                var count = _db.DeleteCategory(chip.Name, deleteScripts: true);
+                App.AppendRunInfo($"删除分类「{chip.Name}」及 {count} 条话术, 备份 {backup}");
+                if (SelectedCategory == chip.Name)
+                    _selectedCategory = "全部";
+                RefreshAll();
+                OnPropertyChanged(nameof(SelectedCategory));
+                CategoryMarksChanged?.Invoke(this, null);
+                ShowToast($"已删除分类「{chip.Name}」及 {count} 条话术（已自动备份）");
+                return;
+            }
+            case Views.CategoryDialogAction.ExportCategory:
+            {
+                ExportCategory(chip.Name);
+                return;
+            }
+        }
 
         _db.SaveCategoryMark(chip.Name, dialog.SelectedColor, dialog.StartsSection, dialog.IsHidden);
 
@@ -1438,9 +1774,8 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
 
         LoadCategories();
 
-        // Nothing in the chip template makes the layout depend on these marks,
-        // so the view is told to rebuild its containers.
-        CategoryMarksChanged?.Invoke(this, EventArgs.Empty);
+        // Notify the view so a newly sectioned chip scrolls into view immediately.
+        CategoryMarksChanged?.Invoke(this, Categories.FirstOrDefault(c => c.Name == chip.Name));
 
         var marks = new List<string>();
         if (!string.IsNullOrEmpty(dialog.SelectedColor)) marks.Add("颜色");
@@ -1467,6 +1802,27 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
 
         if (dialog.ShowDialog() != true)
             return;
+
+        // Apply hotkey, auto-hide, theme, and density immediately without restarting.
+        var settings = AppSettings.Current;
+        settings.GlobalHotkey = dialog.SelectedGlobalHotkey;
+        settings.AutoHideAfterCopy = dialog.SelectedAutoHideAfterCopy;
+        settings.ThemeMode = dialog.SelectedThemeMode;
+        settings.DensityMode = dialog.SelectedDensityMode;
+        settings.Save();
+
+        ThemeManager.Apply(settings);
+        if (Application.Current?.MainWindow is MainWindow mainWin)
+            mainWin.ApplyGlobalHotkey(settings.GlobalHotkey, notifyOnError: true);
+
+        if (dialog.SelectedStartWithWindows != StartupService.IsEnabled())
+        {
+            if (!StartupService.TrySetEnabled(dialog.SelectedStartWithWindows, out var startupErr) &&
+                !string.IsNullOrEmpty(startupErr))
+            {
+                ShowToast($"开机自启设置未生效：{startupErr}");
+            }
+        }
 
         var scope = dialog.SelectedScope;
         var custom = dialog.SelectedCustomDirectory;
@@ -1636,13 +1992,27 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         set { _showToast = value; OnPropertyChanged(); }
     }
 
-    private async void ShowToast(string message)
+    private CancellationTokenSource? _toastCts;
+
+    public async void ShowToast(string message)
     {
+        _toastCts?.Cancel();
+        _toastCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _toastCts = cts;
+
         ToastMessage = message;
         ShowToastFlag = true;
 
-        await Task.Delay(2000);
-        ShowToastFlag = false;
+        try
+        {
+            await Task.Delay(2000, cts.Token);
+            if (!cts.IsCancellationRequested)
+                ShowToastFlag = false;
+        }
+        catch (TaskCanceledException)
+        {
+        }
     }
 
     // ─── INotifyPropertyChanged ─────────────────────────────────────────
@@ -1658,7 +2028,10 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         _refreshTimer?.Stop();
         StopImageSweep();
+        _toastCts?.Cancel();
+        _toastCts?.Dispose();
         _indexCts?.Cancel();
+        _indexCts?.Dispose();
         _db?.Dispose();
     }
 }

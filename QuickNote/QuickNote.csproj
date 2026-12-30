@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>QuickNote</AssemblyName>
     <RootNamespace>QuickNote</RootNamespace>
-    <Version>1.12.4</Version>
+    <Version>1.13.0</Version>
     <Authors>QuickNote</Authors>
     <Description>QuickNote</Description>
     <!-- Explorer, Alt-Tab and shortcuts read the icon copied into the exe.
@@ -43,6 +43,9 @@
   <ItemGroup>
     <Resource Include="Assets\app.png" />
     <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\Fonts\HarmonyOS_Sans_SC_Regular.ttf" />
+    <Resource Include="Assets\Fonts\HarmonyOS_Sans_SC_Medium.ttf" />
+    <Resource Include="Assets\Fonts\HarmonyOS_Sans_SC_Bold.ttf" />
   </ItemGroup>
 
   <ItemGroup>
@@ -54,6 +57,10 @@
          empty. SkiaSharp is MIT and brings libSkiaSharp with it, which the
          self-contained single file bundles (~10 MB). -->
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="QuickNote.Tests" />
   </ItemGroup>
 
 </Project>

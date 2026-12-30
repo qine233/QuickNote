@@ -37,9 +37,9 @@ public partial class MainWindow : Window
         DataContext = _viewModel;
 
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
-        _viewModel.ScriptsReloading += (_, _) => _savedScrollOffset = ScriptListScroll.VerticalOffset;
+        _viewModel.ScriptsReloading += (_, _) => _savedScrollOffset = GetScriptScrollViewer()?.VerticalOffset ?? 0;
         _viewModel.ScriptsReloaded += (_, _) => Dispatcher.BeginInvoke(
-            new Action(() => ScriptListScroll.ScrollToVerticalOffset(_savedScrollOffset)),
+            new Action(() => GetScriptScrollViewer()?.ScrollToVerticalOffset(_savedScrollOffset)),
             DispatcherPriority.Loaded);
         DataObject.AddPastingHandler(ContentEditor, OnEditorPaste);
         ContentEditor.AddHandler(PreviewMouseLeftButtonDownEvent,
@@ -48,13 +48,31 @@ public partial class MainWindow : Window
         LoadLogoMark();
         VersionLabel.Text = $"v{typeof(App).Assembly.GetName().Version?.ToString(3)}";
 
-        // A mark change touches no binding the chip layout depends on, so the
-        // view rebuilds its containers to make sure a new divider is laid out.
-        _viewModel.CategoryMarksChanged += (_, _) => CategoryList.Items.Refresh();
+        // Scroll the updated chip into view after a mark change (e.g. turning on
+        // a section divider can wrap the chip onto a lower line inside the 84px box).
+        _viewModel.CategoryMarksChanged += (_, chip) =>
+        {
+            CategoryList.UpdateLayout();
+            if (chip != null)
+                CategoryList.ScrollIntoView(chip);
+        };
         SetupTrayIcon();
+        InitializePreview();
+        InitializeHotkeyAndKeyboard();
         _dockTimer.Tick += DockTimer_Tick;
         _dragArmTimer.Tick += DragArmTimer_Tick;
         _chipArmTimer.Tick += ChipArmTimer_Tick;
+
+        if (App.StartMinimizedToTray)
+        {
+            // Keep invisible until Loaded hides it to the tray, avoiding a login flash.
+            Opacity = 0;
+            Loaded += (_, _) =>
+            {
+                HideToTray();
+                Opacity = 1;
+            };
+        }
     }
 
     // No clipboard monitor: the app never reads what you copied elsewhere. The
@@ -76,8 +94,40 @@ public partial class MainWindow : Window
 
     private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MainViewModel.IsEditing) && _viewModel.IsEditing)
-            LoadEditor();
+        if (e.PropertyName == nameof(MainViewModel.IsEditing))
+        {
+            if (_viewModel.IsEditing)
+                LoadEditor();
+            else
+                CleanupPastedTempFiles();
+        }
+    }
+
+    private ScrollViewer? _scriptScrollViewer;
+
+    private ScrollViewer? GetScriptScrollViewer()
+    {
+        if (_scriptScrollViewer != null)
+            return _scriptScrollViewer;
+
+        _scriptScrollViewer = FindVisualChild<ScrollViewer>(ScriptList);
+        return _scriptScrollViewer;
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        var count = VisualTreeHelper.GetChildrenCount(parent);
+        for (var i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T typed)
+                return typed;
+
+            var nested = FindVisualChild<T>(child);
+            if (nested != null)
+                return nested;
+        }
+        return null;
     }
 
     // ─── Title bar ──────────────────────────────────────────────────────
@@ -111,185 +161,6 @@ public partial class MainWindow : Window
         e.Handled = true;
         _viewModel.EditCategoryStyle(chip);
     }
-
-    // ─── Category drag: 2 s hold, then move ─────────────────────────────
-
-    // Same idea as the script rows, with a shorter hold: a chip is also the
-    // filter trigger, so an ordinary click must never turn into a drag. Two
-    // seconds is long enough that a click never arms it, short enough to feel
-    // like picking a tag up.
-    private const int CategoryArmMilliseconds = 2000;
-
-    private CategoryChip? _chipCandidate;
-    private FrameworkElement? _pressedChip;
-    private DateTime _chipPressAt = DateTime.MinValue;
-
-    // Set once the hold has armed and the chip owns the mouse. From there every
-    // move and the release come straight to this window: no OLE drag loop, which
-    // is where "a drag operation is already in progress" came from.
-    private bool _chipDragging;
-
-    private readonly DispatcherTimer _chipArmTimer = new()
-    {
-        Interval = TimeSpan.FromMilliseconds(CategoryArmMilliseconds),
-    };
-
-    private void CategoryChip_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        // A press released outside the list reaches no mouse-up handler, so
-        // clear the previous chip before starting a new one.
-        EndChipPress();
-
-        if (sender is not ListBoxItem { DataContext: CategoryChip chip } || chip.Name == "全部")
-            return;
-
-        _chipCandidate = chip;
-        _pressedChip = sender as FrameworkElement;
-        _chipPressAt = DateTime.UtcNow;
-
-        _chipArmTimer.Stop();
-        _chipArmTimer.Start();
-    }
-
-    private void CategoryChip_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        if (_chipDragging)
-        {
-            FinishChipDrag(e.GetPosition(CategoryListHost));
-            return;
-        }
-
-        EndChipPress();
-    }
-
-    /// <summary>
-    /// Ends a category drag and, when the mouse really was captured for it,
-    /// moves the chip to the slot the caret was pointing at.
-    /// </summary>
-    private void FinishChipDrag(Point position)
-    {
-        var index = CategoryDropIndex(position);
-        var chip = _chipCandidate;
-        var moved = _chipDragging;
-
-        EndChipPress();
-        HideCategoryCaret();
-
-        if (moved && chip != null)
-            _viewModel.MoveCategory(chip, index);
-    }
-
-    private void ChipArmTimer_Tick(object? sender, EventArgs e)
-    {
-        _chipArmTimer.Stop();
-
-        // The cursor change is the only cue that the hold has armed the drag.
-        if (_chipCandidate == null || _pressedChip == null || Mouse.LeftButton != MouseButtonState.Pressed)
-            return;
-
-        _pressedChip.Cursor = Cursors.SizeAll;
-
-        // Capture the mouse: from here every move and the release come to this
-        // window, and nothing depends on an OLE drag loop starting.
-        _chipDragging = Mouse.Capture(_pressedChip, CaptureMode.Element);
-        if (_chipDragging)
-            ShowCategoryCaret(CategoryDropIndex(Mouse.GetPosition(CategoryListHost)));
-    }
-
-    private void EndChipPress()
-    {
-        _chipArmTimer.Stop();
-
-        // Cleared before releasing the capture: releasing raises
-        // LostMouseCapture, and that handler must see the drag as already over.
-        var wasDragging = _chipDragging;
-        _chipDragging = false;
-
-        if (wasDragging)
-            Mouse.Capture(null);
-
-        if (_pressedChip != null)
-            _pressedChip.Cursor = Cursors.Hand;
-
-        _pressedChip = null;
-        _chipCandidate = null;
-        _chipPressAt = DateTime.MinValue;
-    }
-
-    private void CategoryChip_PreviewMouseMove(object sender, MouseEventArgs e)
-    {
-        if (!_chipDragging || _chipCandidate == null)
-            return;
-
-        if (e.LeftButton != MouseButtonState.Pressed)
-        {
-            // Released outside the list, so no mouse-up handler ran.
-            FinishChipDrag(e.GetPosition(CategoryListHost));
-            return;
-        }
-
-        // While the chip owns the mouse this is the whole drag: put the caret
-        // where a drop now would insert.
-        ShowCategoryCaret(CategoryDropIndex(e.GetPosition(CategoryListHost)));
-    }
-
-    private void CategoryChip_LostCapture(object sender, MouseEventArgs e)
-    {
-        // Alt-Tab or another window grabbing the mouse ends the drag without a
-        // release; drop the state rather than leave the caret on screen.
-        if (!_chipDragging)
-            return;
-
-        EndChipPress();
-        HideCategoryCaret();
-    }
-
-    /// <summary>
-    /// Insertion index for a pointer position, counting the 全部 chip: the
-    /// first chip whose row starts below the pointer, or whose left half the
-    /// pointer is over, is where the dragged chip lands.
-    /// </summary>
-    private int CategoryDropIndex(Point position)
-    {
-        for (var i = 0; i < CategoryList.Items.Count; i++)
-        {
-            if (CategoryList.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem item)
-                continue;
-
-            var origin = item.TranslatePoint(new Point(0, 0), CategoryListHost);
-            if (position.Y < origin.Y)
-                return i;
-            if (position.Y <= origin.Y + item.ActualHeight &&
-                position.X < origin.X + item.ActualWidth / 2)
-                return i;
-        }
-
-        return CategoryList.Items.Count;
-    }
-
-    private void ShowCategoryCaret(int index)
-    {
-        var count = CategoryList.Items.Count;
-        if (count == 0 ||
-            CategoryList.ItemContainerGenerator.ContainerFromIndex(Math.Min(index, count - 1)) is not ListBoxItem item)
-        {
-            HideCategoryCaret();
-            return;
-        }
-
-        var origin = item.TranslatePoint(new Point(0, 0), CategoryListHost);
-
-        // After the last chip the caret sits on its right edge, otherwise on
-        // the left edge of the chip the drop would push aside.
-        var left = index >= count ? origin.X + item.ActualWidth - 1 : origin.X - 2;
-
-        CategoryDropCaret.Height = Math.Max(8, item.ActualHeight - 6);
-        Canvas.SetLeft(CategoryDropCaret, Math.Max(0, left));
-        Canvas.SetTop(CategoryDropCaret, origin.Y + 3);
-        CategoryDropCaret.Visibility = Visibility.Visible;
-    }
-
-    private void HideCategoryCaret() => CategoryDropCaret.Visibility = Visibility.Collapsed;
 
     /// <summary>
     /// Brings the window back from the tray. With no taskbar button and no
@@ -337,6 +208,7 @@ public partial class MainWindow : Window
 
     private void HideToTray()
     {
+        HideScriptPreview();
         // This button hides rather than closes, so the layout is stored here -
         // otherwise it is only written when the process finally exits, which a
         // reboot or a killed process never reaches.
@@ -357,9 +229,11 @@ public partial class MainWindow : Window
 
     private void ScriptList_ScrollChanged(object sender, ScrollChangedEventArgs e)
     {
+        HideScriptPreview();
         if (e.ExtentHeight <= 0)
             return;
-        if (e.VerticalOffset + e.ViewportHeight >= e.ExtentHeight - 300)
+        // With CanContentScroll=True on VirtualizingStackPanel, offsets are in item rows.
+        if (e.VerticalOffset + e.ViewportHeight >= e.ExtentHeight - 15)
             _viewModel.LoadMoreScripts();
     }
 
@@ -367,6 +241,8 @@ public partial class MainWindow : Window
 
     private void ScriptCard_Click(object sender, MouseButtonEventArgs e)
     {
+        HideScriptPreview();
+
         // A drag ends with a mouse-up as well; that must not copy the row.
         if (_suppressScriptClick)
         {
@@ -377,235 +253,15 @@ public partial class MainWindow : Window
 
         if (sender is FrameworkElement fe && fe.DataContext is Script script)
         {
+            if (_viewModel.IsBatchMode)
+            {
+                _viewModel.ToggleScriptSelection(script);
+                e.Handled = true;
+                return;
+            }
+
             _viewModel.CopyScriptCommand.Execute(script);
         }
-    }
-
-    // ─── Drag a row to reorder ──────────────────────────────────────────
-
-    private const string ScriptDragFormat = "QuickNote.ScriptId";
-
-    // A row is also the copy trigger, so a drag must never start from an
-    // ordinary click that happens to wiggle. The pointer has to rest on the row
-    // for this long first; the cursor changing under it is the only cue.
-    private const int DragArmMilliseconds = 3500;
-
-    private double _savedScrollOffset;
-
-    private Point _dragStartPoint;
-    private Script? _dragCandidate;
-    private bool _scriptDragActive;
-    private bool _suppressScriptClick;
-    private FrameworkElement? _pressedRow;
-    private DateTime _pressAt = DateTime.MinValue;
-
-    // Fires while the pointer is still down but has not moved, so a row held
-    // for 3.5 s and then dragged still gets its arming cue.
-    private readonly DispatcherTimer _dragArmTimer = new()
-    {
-        Interval = TimeSpan.FromMilliseconds(DragArmMilliseconds),
-    };
-
-    private void ScriptRow_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        // A press released outside the list reaches no row's mouse-up handler,
-        // so clear the previous row's arming cursor before starting a new one.
-        EndPress();
-
-        _suppressScriptClick = false;
-        _dragCandidate = (sender as FrameworkElement)?.DataContext as Script;
-        _dragStartPoint = e.GetPosition(ScriptListHost);
-        _pressedRow = sender as FrameworkElement;
-        _pressAt = DateTime.UtcNow;
-
-        _dragArmTimer.Stop();
-        if (_dragCandidate != null && _viewModel.CanReorder)
-            _dragArmTimer.Start();
-    }
-
-    private void DragArmTimer_Tick(object? sender, EventArgs e)
-    {
-        _dragArmTimer.Stop();
-
-        if (_dragCandidate == null || _pressedRow == null || !_viewModel.CanReorder ||
-            Mouse.LeftButton != MouseButtonState.Pressed)
-            return;
-
-        _pressedRow.Cursor = Cursors.SizeAll;
-    }
-
-    private void ScriptRow_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) => EndPress();
-
-    /// <summary>
-    /// Drops the pending-drag state, including the cursor it may have set. The
-    /// row's own cursor is Hand in XAML, so restoring it by value is exact.
-    /// </summary>
-    private void EndPress()
-    {
-        _dragArmTimer.Stop();
-
-        if (_pressedRow != null)
-            _pressedRow.Cursor = Cursors.Hand;
-
-        _pressedRow = null;
-        _dragCandidate = null;
-        _pressAt = DateTime.MinValue;
-    }
-
-    private void ScriptRow_PreviewMouseMove(object sender, MouseEventArgs e)
-    {
-        if (_dragCandidate == null)
-            return;
-
-        if (e.LeftButton != MouseButtonState.Pressed)
-        {
-            // Released outside the row, so no mouse-up handler ran.
-            EndPress();
-            return;
-        }
-
-        // Search results are a filtered subset; there is no meaningful drop
-        // position inside them.
-        if (!_viewModel.CanReorder)
-        {
-            _dragCandidate = null;
-            return;
-        }
-
-        // Too short a hold: keep the press alive, the drag arms as soon as the
-        // pointer moves once the interval has passed.
-        if ((DateTime.UtcNow - _pressAt).TotalMilliseconds < DragArmMilliseconds)
-            return;
-
-        var position = e.GetPosition(ScriptListHost);
-        if (Math.Abs(position.X - _dragStartPoint.X) < SystemParameters.MinimumHorizontalDragDistance &&
-            Math.Abs(position.Y - _dragStartPoint.Y) < SystemParameters.MinimumVerticalDragDistance)
-            return;
-
-        var script = _dragCandidate;
-        if (sender is not FrameworkElement source)
-            return;
-
-        // Same nested-loop hazard as the category chips: the pointer can wander
-        // back over the source row while the drag runs, and a second
-        // DoDragDrop would throw. Clearing the candidate makes that attempt a
-        // no-op.
-        _dragCandidate = null;
-        _scriptDragActive = true;
-
-        try
-        {
-            DragDrop.DoDragDrop(source, new DataObject(ScriptDragFormat, script.Id), DragDropEffects.Move);
-        }
-        catch (Exception ex)
-        {
-            // Same reasoning as the chips: a refused or failed drag is not a
-            // reason to close the app.
-            App.AppendRunInfo($"script drag failed: {ex.GetType().Name}: {ex.Message}");
-        }
-        finally
-        {
-            _scriptDragActive = false;
-            HideDropIndicator();
-            EndPress();
-            _suppressScriptClick = true;
-        }
-    }
-
-    private void ScriptList_DragOver(object sender, DragEventArgs e)
-    {
-        if (!e.Data.GetDataPresent(ScriptDragFormat) || !_viewModel.CanReorder)
-        {
-            HideDropIndicator();
-            e.Effects = DragDropEffects.None;
-            e.Handled = true;
-            return;
-        }
-
-        AutoScrollDuringDrag(e.GetPosition(ScriptListScroll));
-
-        var (_, top) = ResolveDropTarget(e.GetPosition(ScriptListHost));
-        ShowDropIndicator(top);
-
-        e.Effects = DragDropEffects.Move;
-        e.Handled = true;
-    }
-
-    private void ScriptList_DragLeave(object sender, DragEventArgs e) => HideDropIndicator();
-
-    private void ScriptList_Drop(object sender, DragEventArgs e)
-    {
-        HideDropIndicator();
-
-        if (!e.Data.GetDataPresent(ScriptDragFormat) ||
-            e.Data.GetData(ScriptDragFormat) is not long scriptId)
-            return;
-
-        var script = _viewModel.Scripts.FirstOrDefault(candidate => candidate.Id == scriptId);
-        if (script == null)
-            return;
-
-        var sourceIndex = _viewModel.Scripts.IndexOf(script);
-        if (sourceIndex < 0)
-            return;
-
-        var (insertBefore, _) = ResolveDropTarget(e.GetPosition(ScriptListHost));
-
-        // The dragged row is still part of the list while dropping, so an
-        // insertion point below it shifts up by one.
-        var target = insertBefore > sourceIndex ? insertBefore - 1 : insertBefore;
-        if (target != sourceIndex)
-            _viewModel.ReorderScript(script, target);
-
-        e.Handled = true;
-    }
-
-    /// <summary>
-    /// Row index the insertion line should sit before, plus the y coordinate
-    /// of that line in the list's own coordinates.
-    /// </summary>
-    private (int Index, double Top) ResolveDropTarget(Point position)
-    {
-        var count = ScriptList.Items.Count;
-        var lastBottom = 0d;
-
-        for (var i = 0; i < count; i++)
-        {
-            if (ScriptList.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement container)
-                continue;
-
-            var top = container.TranslatePoint(new Point(0, 0), ScriptListHost).Y;
-            var bottom = top + container.ActualHeight;
-            lastBottom = bottom;
-
-            if (position.Y < top + (bottom - top) / 2)
-                return (i, top);
-        }
-
-        return (count, lastBottom);
-    }
-
-    private void ShowDropIndicator(double top)
-    {
-        DropIndicator.Width = Math.Max(0, ScriptListHost.ActualWidth - 24);
-        Canvas.SetLeft(DropIndicator, 12);
-        Canvas.SetTop(DropIndicator, Math.Max(0, top - 1));
-        DropIndicator.Visibility = Visibility.Visible;
-    }
-
-    private void HideDropIndicator() => DropIndicator.Visibility = Visibility.Collapsed;
-
-    private void AutoScrollDuringDrag(Point viewportPosition)
-    {
-        const double edge = 28;
-        const double step = 16;
-
-        // DragOver only fires while the pointer moves, which is exactly when a
-        // scroll should happen: holding still at the edge does nothing.
-        if (viewportPosition.Y < edge)
-            ScriptListScroll.ScrollToVerticalOffset(Math.Max(0, ScriptListScroll.VerticalOffset - step));
-        else if (viewportPosition.Y > ScriptListScroll.ViewportHeight - edge)
-            ScriptListScroll.ScrollToVerticalOffset(ScriptListScroll.VerticalOffset + step);
     }
 
     // ─── Window geometry ────────────────────────────────────────────────
@@ -750,10 +406,29 @@ public partial class MainWindow : Window
     // ─── Rich content editor (text + inline images) ─────────────────────
 
     private readonly Dictionary<Border, BlockUIContainer> _imageContainers = new();
+    private readonly List<string> _pastedTempFiles = [];
     private Border? _selectedImageBorder;
+
+    private void CleanupPastedTempFiles()
+    {
+        foreach (var path in _pastedTempFiles)
+        {
+            try
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+            catch
+            {
+                // Best effort: temp files are cleaned on next opportunity.
+            }
+        }
+        _pastedTempFiles.Clear();
+    }
 
     private void LoadEditor()
     {
+        CleanupPastedTempFiles();
         _imageContainers.Clear();
         _selectedImageBorder = null;
         SetImageActionsEnabled(false);
@@ -993,6 +668,36 @@ public partial class MainWindow : Window
         _viewModel.SaveEdit(items);
     }
 
+    private void ContentEditor_PreviewDragOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(DataFormats.FileDrop) &&
+            e.Data.GetData(DataFormats.FileDrop) is string[] files &&
+            files.Any(IsImageFile))
+        {
+            e.Effects = DragDropEffects.Copy;
+            e.Handled = true;
+        }
+    }
+
+    private void ContentEditor_PreviewDrop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop) ||
+            e.Data.GetData(DataFormats.FileDrop) is not string[] files)
+        {
+            return;
+        }
+
+        var imageFiles = files.Where(IsImageFile).ToList();
+        if (imageFiles.Count == 0)
+            return;
+
+        foreach (var path in imageFiles)
+            InsertImageAtCaret(new EditImage { SourcePath = path });
+
+        ContentEditor.Focus();
+        e.Handled = true;
+    }
+
     private void ContentEditor_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape)
@@ -1052,7 +757,10 @@ public partial class MainWindow : Window
         {
             var temp = SaveClipboardBitmapAsPng(source);
             if (temp != null)
+            {
+                _pastedTempFiles.Add(temp);
                 paths.Add(temp);
+            }
         }
 
         if (paths.Count == 0)
@@ -1341,12 +1049,22 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        HideScriptPreview();
+        CleanupPastedTempFiles();
+        _hotkeyService.Dispose();
         _dockTimer.Stop();
         _dragArmTimer.Stop();
         _chipArmTimer.Stop();
         _trayIcon?.Dispose();
         _viewModel.Dispose();
         base.OnClosed(e);
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        if (HandleKeyboardWorkflow(e))
+            return;
+        base.OnPreviewKeyDown(e);
     }
 
     protected override void OnKeyDown(KeyEventArgs e)

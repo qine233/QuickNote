@@ -7,8 +7,15 @@ namespace QuickNote;
 
 public partial class App : Application
 {
+    /// <summary>True when launched with <c>--tray</c> / <c>--minimized</c> (e.g. Windows startup).</summary>
+    public static bool StartMinimizedToTray { get; private set; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
+        StartMinimizedToTray = e.Args.Any(a =>
+            a.Equals("--tray", StringComparison.OrdinalIgnoreCase) ||
+            a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
+
         // Multiple instances are allowed (per user and across Windows accounts).
         // Concurrent database access is handled with SQLite WAL + busy_timeout.
         base.OnStartup(e);
@@ -21,6 +28,7 @@ public partial class App : Application
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
 
+        Services.ThemeManager.Apply(Services.AppSettings.Current);
         WriteRunInfo();
     }
 

@@ -15,7 +15,7 @@
         AllowsTransparency="True"
         Background="Transparent"
         FontFamily="{StaticResource AppFont}"
-        Foreground="{StaticResource TextPrimaryBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
         TextOptions.TextFormattingMode="Display"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
@@ -40,7 +40,7 @@
             <Setter Property="FontFamily" Value="{StaticResource AppFont}" />
             <Setter Property="FontSize" Value="12.5" />
             <Setter Property="FontWeight" Value="Medium" />
-            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="MinWidth" Value="88" />
             <Setter Property="Template">
@@ -53,11 +53,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="bg" Property="Background" Value="White" />
-                                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
                                 <Setter Property="FontWeight" Value="SemiBold" />
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -80,7 +80,7 @@
                              the layout and draws it across a new row. -->
                         <Border x:Name="bg" CornerRadius="7"
                                 Margin="0,0,5,5"
-                                Background="{StaticResource BgInputBrush}">
+                                Background="{DynamicResource BgInputBrush}">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
@@ -107,7 +107,7 @@
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="bg" Property="Background"
-                                        Value="{StaticResource PrimaryBrush}" />
+                                        Value="{DynamicResource PrimaryBrush}" />
                                 <Setter TargetName="content" Property="TextElement.Foreground"
                                         Value="White" />
                             </Trigger>
@@ -119,7 +119,7 @@
     </Window.Resources>
 
     <!-- Window shell -->
-    <Border CornerRadius="16" Background="{StaticResource BgMainBrush}"
+    <Border CornerRadius="16" Background="{DynamicResource BgMainBrush}"
             BorderBrush="#22000000" BorderThickness="1">
 
         <Grid>
@@ -135,8 +135,8 @@
                  NAV BAR
                  ════════════════════════════════════════════════════════════ -->
             <Border Grid.Row="0" CornerRadius="16,16,0,0"
-                    Background="{StaticResource BgCardBrush}"
-                    BorderBrush="{StaticResource DividerBrush}"
+                    Background="{DynamicResource BgCardBrush}"
+                    BorderBrush="{DynamicResource DividerBrush}"
                     BorderThickness="0,0,0,1"
                     MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Grid Margin="14,0,8,0">
@@ -173,13 +173,13 @@
             <!-- ════════════════════════════════════════════════════════════
                  TOOLBAR: segmented control + actions (single row)
                  ════════════════════════════════════════════════════════════ -->
-            <Border Grid.Row="1" Background="{StaticResource BgCardBrush}"
-                    BorderBrush="{StaticResource DividerBrush}"
+            <Border Grid.Row="1" Background="{DynamicResource BgCardBrush}"
+                    BorderBrush="{DynamicResource DividerBrush}"
                     BorderThickness="0,0,0,1" Padding="12,8">
                 <Grid>
                     <!-- Segmented control -->
                     <Border HorizontalAlignment="Left" VerticalAlignment="Center"
-                            Background="{StaticResource BgInputBrush}"
+                            Background="{DynamicResource BgInputBrush}"
                             CornerRadius="9" Padding="2">
                         <StackPanel Orientation="Horizontal">
                             <RadioButton Content="话术" GroupName="MainTabs"
@@ -196,8 +196,12 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                                 VerticalAlignment="Center"
                                 Visibility="{Binding IsScriptsTab, Converter={StaticResource BoolToVis}}">
+                        <Button Content="&#xE762;" Style="{StaticResource IconButton}"
+                                Command="{Binding ToggleBatchModeCommand}"
+                                ToolTip="批量管理（勾选移动分类 / 导出 .qnb / 删除）" />
                         <Button Content="&#xE77F;" Style="{StaticResource IconButton}"
                                 Command="{Binding OpenClipboardCommand}"
+                                Margin="2,0,0,0"
                                 ToolTip="剪切板历史（只记本软件复制的内容，最近 20 条）" />
                         <Button Content="&#xE74C;" Style="{StaticResource IconButton}"
                                 Command="{Binding CleanupDuplicatesCommand}"
@@ -249,20 +253,21 @@
             <!-- ════════════════════════════════════════════════════════════
                  SEARCH
                  ════════════════════════════════════════════════════════════ -->
-            <Border Grid.Row="2" Background="{StaticResource BgInputBrush}"
+            <Border Grid.Row="2" Background="{DynamicResource BgInputBrush}"
                     CornerRadius="10" Height="34" Margin="16,8,16,8">
                 <Grid>
                     <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}"
-                               FontSize="12.5" Foreground="{StaticResource TextHintBrush}"
+                               FontSize="12.5" Foreground="{DynamicResource TextHintBrush}"
                                VerticalAlignment="Center" Margin="11,0,0,0" />
-                    <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=260}"
+                    <TextBox x:Name="SearchBox"
+                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=260}"
                              Background="Transparent" BorderThickness="0"
                              FontSize="13" Padding="32,0,10,0"
                              VerticalContentAlignment="Center"
-                             Foreground="{StaticResource TextPrimaryBrush}"
-                             CaretBrush="{StaticResource PrimaryBrush}" />
+                             Foreground="{DynamicResource TextPrimaryBrush}"
+                             CaretBrush="{DynamicResource PrimaryBrush}" />
                     <TextBlock Text="{Binding SearchHint}" FontSize="13"
-                               Foreground="{StaticResource TextHintBrush}"
+                               Foreground="{DynamicResource TextHintBrush}"
                                VerticalAlignment="Center" Margin="32,0,10,0"
                                IsHitTestVisible="False"
                                Visibility="{Binding SearchText, Converter={StaticResource StringToVis}, ConverterParameter=Invert}" />
@@ -287,7 +292,7 @@
                 <DockPanel Grid.Row="0">
                     <Grid DockPanel.Dock="Top" Margin="16,8,12,2">
                         <TextBlock Text="分类" FontSize="12" FontWeight="Medium"
-                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
                                    VerticalAlignment="Center" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                             <!-- Only visible when something is tucked away: it is
@@ -328,8 +333,10 @@
                             <ListBox.ItemContainerStyle>
                                 <Style TargetType="ListBoxItem"
                                        BasedOn="{StaticResource ChipItemStyle}">
+                                    <Setter Property="controls:SectionWrapPanel.StartsSection"
+                                            Value="{Binding StartsSection}" />
                                     <Setter Property="ToolTip"
-                                            Value="右键：颜色 / 隔断 / 收纳 · 长按 2 秒可拖动排序" />
+                                            Value="右键：管理 / 颜色 / 隔断 / 收纳 · 长按 0.5 秒可拖动排序" />
                                     <!-- Right click opens the marker dialog; a
                                          two second hold arms a drag. Both are
                                          invisible, so the tooltip names them. -->
@@ -355,7 +362,7 @@
                         </ListBox>
                         <Canvas IsHitTestVisible="False">
                             <Border x:Name="CategoryDropCaret" Width="2"
-                                    Background="{StaticResource PrimaryBrush}"
+                                    Background="{DynamicResource PrimaryBrush}"
                                     CornerRadius="1" Visibility="Collapsed" />
                         </Canvas>
                         </Grid>
@@ -370,7 +377,7 @@
                     <GridSplitter.Template>
                         <ControlTemplate TargetType="GridSplitter">
                             <Grid Background="Transparent">
-                                <Border Height="2" Background="{StaticResource DividerBrush}"
+                                <Border Height="2" Background="{DynamicResource DividerBrush}"
                                         VerticalAlignment="Center" Margin="16,0" />
                             </Grid>
                         </ControlTemplate>
@@ -378,98 +385,184 @@
                 </GridSplitter>
 
                 <Grid Grid.Row="2" Margin="12,4,12,6">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Batch management toolbar -->
+                    <Border Grid.Row="0"
+                            Background="{DynamicResource BgCardBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="10,6"
+                            Margin="0,0,0,6"
+                            Visibility="{Binding IsBatchMode, Converter={StaticResource BoolToVis}}">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="全选" Style="{StaticResource TintButton}"
+                                        FontSize="11.5" Padding="7,3"
+                                        Command="{Binding SelectAllBatchCommand}" />
+                                <Button Content="移动分类" Style="{StaticResource TintButton}"
+                                        FontSize="11.5" Padding="7,3" Margin="2,0,0,0"
+                                        Command="{Binding BatchMoveCategoryCommand}" />
+                                <Button Content="导出 .qnb" Style="{StaticResource TintButton}"
+                                        FontSize="11.5" Padding="7,3" Margin="2,0,0,0"
+                                        Command="{Binding BatchExportCommand}" />
+                                <Button Content="删除" Style="{StaticResource TintButton}"
+                                        FontSize="11.5" Padding="7,3" Margin="2,0,0,0"
+                                        Foreground="{DynamicResource DangerBrush}"
+                                        Command="{Binding BatchDeleteCommand}" />
+                                <Button Content="完成" Style="{StaticResource SecondaryButton}"
+                                        FontSize="11.5" Padding="9,3" Margin="6,0,0,0"
+                                        Command="{Binding ToggleBatchModeCommand}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding BatchSummaryText}"
+                                       FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PrimaryBrush}"
+                                       VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+
                     <!-- Empty state -->
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
+                    <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center"
                                 Visibility="{Binding TotalScriptCount, Converter={StaticResource CountToVis}, ConverterParameter=Invert}">
                         <Border Width="76" Height="76" CornerRadius="38"
-                                Background="{StaticResource PrimaryLightBrush}"
+                                Background="{DynamicResource PrimaryLightBrush}"
                                 HorizontalAlignment="Center">
                             <TextBlock Text="&#xE77F;" FontFamily="{StaticResource IconFont}"
-                                       FontSize="28" Foreground="{StaticResource PrimaryBrush}"
+                                       FontSize="28" Foreground="{DynamicResource PrimaryBrush}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <TextBlock Text="暂无话术" FontSize="16" FontWeight="SemiBold"
                                    HorizontalAlignment="Center" Margin="0,14,0,0" />
                         <TextBlock Text="点击「新建」添加，或导入已有数据"
-                                   FontSize="12.5" Foreground="{StaticResource TextHintBrush}"
+                                   FontSize="12.5" Foreground="{DynamicResource TextHintBrush}"
                                    HorizontalAlignment="Center" Margin="0,6,0,0" />
                     </StackPanel>
 
-                    <!-- Script list card (single-line rows) -->
-                    <Border Background="{StaticResource BgCardBrush}" CornerRadius="12"
+                    <!-- Script list card (single-line rows, virtualized) -->
+                    <Border Grid.Row="1" Background="{DynamicResource BgCardBrush}" CornerRadius="12"
                             Visibility="{Binding TotalScriptCount, Converter={StaticResource CountToVis}}">
-                        <ScrollViewer x:Name="ScriptListScroll"
-                                      VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollBarVisibility="Disabled"
-                                      ScrollChanged="ScriptList_ScrollChanged">
-                            <!-- Drag-to-reorder: the host is the drop target, the canvas
-                                 carries the insertion line between rows. -->
-                            <Grid x:Name="ScriptListHost" AllowDrop="True" Background="Transparent"
-                                  DragOver="ScriptList_DragOver"
-                                  DragLeave="ScriptList_DragLeave"
-                                  Drop="ScriptList_Drop">
-                                <ItemsControl x:Name="ScriptList" ItemsSource="{Binding Scripts}">
-                                    <ItemsControl.ItemTemplate>
+                        <!-- Drag-to-reorder: Mouse.Capture on row or handle; the canvas
+                             carries the insertion line between rows. -->
+                        <Grid x:Name="ScriptListHost" Background="Transparent">
+                            <ItemsControl x:Name="ScriptList" ItemsSource="{Binding Scripts}"
+                                          VirtualizingStackPanel.IsVirtualizing="True"
+                                          VirtualizingStackPanel.VirtualizationMode="Recycling"
+                                          ScrollViewer.CanContentScroll="True"
+                                          ScrollViewer.ScrollChanged="ScriptList_ScrollChanged">
+                                <ItemsControl.Template>
+                                    <ControlTemplate TargetType="ItemsControl">
+                                        <ScrollViewer x:Name="PART_ScrollViewer"
+                                                      CanContentScroll="True"
+                                                      VerticalScrollBarVisibility="Auto"
+                                                      HorizontalScrollBarVisibility="Disabled">
+                                            <ItemsPresenter />
+                                        </ScrollViewer>
+                                    </ControlTemplate>
+                                </ItemsControl.Template>
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <VirtualizingStackPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type models:Script}">
                                             <!-- A drag only arms after a 3.5 s hold (see
                                  ScriptRow_PreviewMouseMove); a tap still just copies. -->
                                             <Border Cursor="Hand"
-                                                    BorderBrush="{StaticResource DividerBrush}"
+                                                    BorderBrush="{DynamicResource DividerBrush}"
                                                     BorderThickness="0,0,0,1"
+                                                    MouseEnter="ScriptRow_MouseEnter"
+                                                    MouseLeave="ScriptRow_MouseLeave"
                                                     MouseLeftButtonUp="ScriptCard_Click"
                                                     PreviewMouseLeftButtonDown="ScriptRow_PreviewMouseLeftButtonDown"
                                                     PreviewMouseLeftButtonUp="ScriptRow_PreviewMouseLeftButtonUp"
-                                                    PreviewMouseMove="ScriptRow_PreviewMouseMove">
+                                                    PreviewMouseMove="ScriptRow_PreviewMouseMove"
+                                                    LostMouseCapture="ScriptRow_LostCapture">
                                                 <Border.Style>
                                                     <Style TargetType="Border">
                                                         <Setter Property="Background" Value="Transparent" />
                                                         <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsKeyboardActive}" Value="True">
+                                                                <Setter Property="Background"
+                                                                        Value="{DynamicResource BgSelectedBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding IsBatchSelected}" Value="True">
+                                                                <Setter Property="Background"
+                                                                        Value="{DynamicResource BgSelectedBrush}" />
+                                                            </DataTrigger>
                                                             <Trigger Property="IsMouseOver" Value="True">
                                                                 <Setter Property="Background"
-                                                                        Value="{StaticResource BgHoverBrush}" />
+                                                                        Value="{DynamicResource BgHoverBrush}" />
                                                             </Trigger>
                                                         </Style.Triggers>
                                                     </Style>
                                                 </Border.Style>
-                                                <Grid Margin="14,4">
+                                                <Grid Margin="{DynamicResource ListRowPadding}">
                                                     <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
                                                         <ColumnDefinition Width="Auto" />
                                                         <ColumnDefinition Width="Auto" />
                                                         <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
 
-                                                    <Border Grid.Column="0"
-                                                            Background="{StaticResource PrimaryLightBrush}"
+                                                    <!-- Batch mode checkbox -->
+                                                    <CheckBox Grid.Column="0"
+                                                              IsChecked="{Binding IsBatchSelected, Mode=OneWay}"
+                                                              IsHitTestVisible="False"
+                                                              VerticalAlignment="Center"
+                                                              Margin="6,0,4,0"
+                                                              Visibility="{Binding DataContext.IsBatchMode, RelativeSource={RelativeSource AncestorType={x:Type Window}}, Converter={StaticResource BoolToVis}}" />
+
+                                                    <!-- Drag handle (instant reorder, zero wait; hidden in batch mode) -->
+                                                    <TextBlock Grid.Column="1"
+                                                               Text="&#xE700;"
+                                                               FontFamily="{StaticResource IconFont}"
+                                                               FontSize="11"
+                                                               Foreground="{DynamicResource TextHintBrush}"
+                                                               Padding="6,4,6,4"
+                                                               VerticalAlignment="Center"
+                                                               Cursor="SizeAll"
+                                                               ToolTip="按住拖动排序"
+                                                               Visibility="{Binding DataContext.IsBatchMode, RelativeSource={RelativeSource AncestorType={x:Type Window}}, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}"
+                                                               PreviewMouseLeftButtonDown="ScriptDragHandle_PreviewMouseLeftButtonDown" />
+
+                                                    <Border Grid.Column="2"
+                                                            Background="{DynamicResource PrimaryLightBrush}"
                                                             CornerRadius="6" Padding="6,1"
                                                             Margin="0,0,6,0"
                                                             VerticalAlignment="Center"
                                                             Visibility="{Binding HasImages, Converter={StaticResource BoolToVis}}">
                                                         <TextBlock Text="有图" FontSize="10"
-                                                                   Foreground="{StaticResource PrimaryBrush}" />
+                                                                   Foreground="{DynamicResource PrimaryBrush}" />
                                                     </Border>
 
-                                                    <controls:HighlightTextBlock Grid.Column="1"
+                                                    <controls:HighlightTextBlock Grid.Column="3"
                                                                Source="{Binding Title}"
                                                                Highlight="{Binding DataContext.SearchText, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                                                               HighlightBrush="{StaticResource SearchHighlightBrush}"
-                                                               FontSize="13" FontWeight="Bold"
+                                                               HighlightBrush="{DynamicResource SearchHighlightBrush}"
+                                                               FontSize="{DynamicResource ListFontSize}" FontWeight="Bold"
                                                                TextTrimming="CharacterEllipsis"
                                                                MaxWidth="160"
                                                                VerticalAlignment="Center"
                                                                Visibility="{Binding Title, Converter={StaticResource StringToVis}}" />
 
-                                                    <controls:HighlightTextBlock Grid.Column="2"
+                                                    <controls:HighlightTextBlock Grid.Column="4"
                                                                Source="{Binding Preview}"
                                                                Highlight="{Binding DataContext.SearchText, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                                                               HighlightBrush="{StaticResource SearchHighlightBrush}"
+                                                               HighlightBrush="{DynamicResource SearchHighlightBrush}"
                                                                Visibility="{Binding Preview, Converter={StaticResource StringToVis}}"
-                                                               FontSize="13"
+                                                               FontSize="{DynamicResource ListFontSize}"
                                                                TextTrimming="CharacterEllipsis"
                                                                Margin="4,0,0,0"
                                                                VerticalAlignment="Center" />
 
-                                                    <Button Grid.Column="3"
+                                                    <Button Grid.Column="5"
                                                             Content="&#xE712;" Width="26" Height="26"
                                                             FontSize="13" Padding="0"
                                                             Margin="8,0,0,0"
@@ -501,15 +594,14 @@
                                                 </Border.ContextMenu>
                                             </Border>
                                         </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                                <Canvas IsHitTestVisible="False">
-                                    <Border x:Name="DropIndicator" Height="2"
-                                            Background="{StaticResource PrimaryBrush}"
-                                            CornerRadius="1" Visibility="Collapsed" />
-                                </Canvas>
-                            </Grid>
-                        </ScrollViewer>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Canvas IsHitTestVisible="False">
+                                <Border x:Name="DropIndicator" Height="2"
+                                        Background="{DynamicResource PrimaryBrush}"
+                                        CornerRadius="1" Visibility="Collapsed" />
+                            </Canvas>
+                        </Grid>
                     </Border>
                 </Grid>
             </Grid>
@@ -529,10 +621,10 @@
                 <DockPanel Grid.Row="0">
                     <Grid DockPanel.Dock="Top" Margin="16,8,12,2">
                         <TextBlock Text="文件夹分类" FontSize="12" FontWeight="Medium"
-                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
                                    VerticalAlignment="Center" />
                         <TextBlock Text="右键可管理文件夹" FontSize="11"
-                                   Foreground="{StaticResource TextHintBrush}"
+                                   Foreground="{DynamicResource TextHintBrush}"
                                    HorizontalAlignment="Right"
                                    VerticalAlignment="Center" />
                     </Grid>
@@ -582,7 +674,7 @@
                     <GridSplitter.Template>
                         <ControlTemplate TargetType="GridSplitter">
                             <Grid Background="Transparent">
-                                <Border Height="2" Background="{StaticResource DividerBrush}"
+                                <Border Height="2" Background="{DynamicResource DividerBrush}"
                                         VerticalAlignment="Center" Margin="16,0" />
                             </Grid>
                         </ControlTemplate>
@@ -590,25 +682,65 @@
                 </GridSplitter>
 
                 <Grid Grid.Row="2" Margin="12,4,12,6">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Batch management toolbar -->
+                    <Border Grid.Row="0"
+                            Background="{DynamicResource BgCardBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="10,6"
+                            Margin="0,0,0,6"
+                            Visibility="{Binding IsBatchMode, Converter={StaticResource BoolToVis}}">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="全选" Style="{StaticResource TintButton}"
+                                        FontSize="11.5" Padding="7,3"
+                                        Command="{Binding SelectAllBatchCommand}" />
+                                <Button Content="移动分类" Style="{StaticResource TintButton}"
+                                        FontSize="11.5" Padding="7,3" Margin="2,0,0,0"
+                                        Command="{Binding BatchMoveCategoryCommand}" />
+                                <Button Content="导出 .qnb" Style="{StaticResource TintButton}"
+                                        FontSize="11.5" Padding="7,3" Margin="2,0,0,0"
+                                        Command="{Binding BatchExportCommand}" />
+                                <Button Content="删除" Style="{StaticResource TintButton}"
+                                        FontSize="11.5" Padding="7,3" Margin="2,0,0,0"
+                                        Foreground="{DynamicResource DangerBrush}"
+                                        Command="{Binding BatchDeleteCommand}" />
+                                <Button Content="完成" Style="{StaticResource SecondaryButton}"
+                                        FontSize="11.5" Padding="9,3" Margin="6,0,0,0"
+                                        Command="{Binding ToggleBatchModeCommand}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding BatchSummaryText}"
+                                       FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PrimaryBrush}"
+                                       VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+
                     <!-- Empty state -->
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
+                    <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center"
                                 Visibility="{Binding IndexedFiles.Count, Converter={StaticResource CountToVis}, ConverterParameter=Invert}">
                         <Border Width="76" Height="76" CornerRadius="38"
-                                Background="{StaticResource PrimaryLightBrush}"
+                                Background="{DynamicResource PrimaryLightBrush}"
                                 HorizontalAlignment="Center">
                             <TextBlock Text="&#xE8B7;" FontFamily="{StaticResource IconFont}"
-                                       FontSize="28" Foreground="{StaticResource PrimaryBrush}"
+                                       FontSize="28" Foreground="{DynamicResource PrimaryBrush}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <TextBlock Text="暂无文件" FontSize="16" FontWeight="SemiBold"
                                    HorizontalAlignment="Center" Margin="0,14,0,0" />
                         <TextBlock Text="点击「文件夹」添加本地目录，文件会显示在这里"
-                                   FontSize="12.5" Foreground="{StaticResource TextHintBrush}"
+                                   FontSize="12.5" Foreground="{DynamicResource TextHintBrush}"
                                    HorizontalAlignment="Center" Margin="0,6,0,0" />
                     </StackPanel>
 
                     <!-- File list card (virtualized) -->
-                    <Border Background="{StaticResource BgCardBrush}" CornerRadius="12"
+                    <Border Background="{DynamicResource BgCardBrush}" CornerRadius="12"
                             Visibility="{Binding IndexedFiles.Count, Converter={StaticResource CountToVis}}">
                         <ItemsControl ItemsSource="{Binding IndexedFiles}"
                                       VirtualizingStackPanel.IsVirtualizing="True"
@@ -632,7 +764,7 @@
                                 <DataTemplate DataType="{x:Type models:IndexedFile}">
                                     <Border Cursor="Hand"
                                             ToolTip="点击复制文件，可直接粘贴到聊天窗口发送"
-                                            BorderBrush="{StaticResource DividerBrush}"
+                                            BorderBrush="{DynamicResource DividerBrush}"
                                             BorderThickness="0,0,0,1"
                                             MouseLeftButtonUp="FileRow_Click">
                                         <Border.Style>
@@ -641,7 +773,7 @@
                                                 <Style.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True">
                                                         <Setter Property="Background"
-                                                                Value="{StaticResource BgHoverBrush}" />
+                                                                Value="{DynamicResource BgHoverBrush}" />
                                                     </Trigger>
                                                 </Style.Triggers>
                                             </Style>
@@ -668,19 +800,19 @@
                                                         Margin="10,0,8,0">
                                                 <controls:HighlightTextBlock Source="{Binding Name}"
                                                            Highlight="{Binding DataContext.SearchText, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                                                           HighlightBrush="{StaticResource SearchHighlightBrush}"
+                                                           HighlightBrush="{DynamicResource SearchHighlightBrush}"
                                                            FontSize="14"
                                                            TextTrimming="CharacterEllipsis" />
                                                 <TextBlock Text="{Binding DetailText}"
                                                            FontSize="11.5"
-                                                           Foreground="{StaticResource TextHintBrush}"
+                                                           Foreground="{DynamicResource TextHintBrush}"
                                                            TextTrimming="CharacterEllipsis"
                                                            Margin="0,2,0,0" />
                                             </StackPanel>
 
                                             <TextBlock Grid.Column="2" Text="复制"
                                                        FontSize="12.5" FontWeight="Medium"
-                                                       Foreground="{StaticResource PrimaryBrush}"
+                                                       Foreground="{DynamicResource PrimaryBrush}"
                                                        VerticalAlignment="Center" />
                                         </Grid>
                                     </Border>
@@ -694,23 +826,23 @@
             <!-- ════════════════════════════════════════════════════════════
                  STATUS BAR
                  ════════════════════════════════════════════════════════════ -->
-            <Border Grid.Row="4" Background="{StaticResource BgCardBrush}"
-                    BorderBrush="{StaticResource DividerBrush}"
+            <Border Grid.Row="4" Background="{DynamicResource BgCardBrush}"
+                    BorderBrush="{DynamicResource DividerBrush}"
                     BorderThickness="0,1,0,0" Padding="18,7"
                     CornerRadius="0,0,16,16">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Left"
                                Text="{Binding FooterText}"
-                               FontSize="11" Foreground="{StaticResource TextHintBrush}"
+                               FontSize="11" Foreground="{DynamicResource TextHintBrush}"
                                VerticalAlignment="Center" />
                     <TextBlock DockPanel.Dock="Right"
                                Text="{Binding FooterHint}"
-                               FontSize="11" Foreground="{StaticResource TextHintBrush}"
+                               FontSize="11" Foreground="{DynamicResource TextHintBrush}"
                                VerticalAlignment="Center" HorizontalAlignment="Right" />
                     <!-- The build in the corner: support questions are answered
                          far faster when the version is on screen. -->
                     <TextBlock x:Name="VersionLabel" DockPanel.Dock="Right"
-                               FontSize="11" Foreground="{StaticResource TextHintBrush}"
+                               FontSize="11" Foreground="{DynamicResource TextHintBrush}"
                                VerticalAlignment="Center" Margin="0,0,10,0" />
                 </DockPanel>
             </Border>
@@ -723,8 +855,8 @@
                 <Border Background="#66000000" CornerRadius="16"
                         MouseLeftButtonDown="EditOverlay_BackgroundClick" />
 
-                <Border Background="{StaticResource BgCardBrush}"
-                        CornerRadius="20" BorderBrush="{StaticResource BorderBrush}"
+                <Border Background="{DynamicResource BgCardBrush}"
+                        CornerRadius="20" BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="1"
                         MaxWidth="500" MaxHeight="640" Margin="20"
                         HorizontalAlignment="Stretch" VerticalAlignment="Center">
@@ -742,7 +874,7 @@
                                 <TextBlock Text="{Binding EditHeading}" FontSize="17"
                                            FontWeight="SemiBold" />
                                 <TextBlock Text="{Binding EditInsertHint}" FontSize="11"
-                                           Foreground="{StaticResource TextHintBrush}"
+                                           Foreground="{DynamicResource TextHintBrush}"
                                            Margin="0,2,0,0"
                                            TextTrimming="CharacterEllipsis"
                                            Visibility="{Binding EditInsertHint, Converter={StaticResource StringToVis}}" />
@@ -752,7 +884,7 @@
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="20,0,16,20">
                             <StackPanel Margin="0,0,4,0">
                                 <TextBlock Text="标题" FontSize="12" FontWeight="Medium"
-                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
                                            Margin="2,10,0,6" />
                                 <!-- MinHeight rather than Height: a hard height below
                                      the Chinese font's line box clips the glyphs. -->
@@ -761,11 +893,10 @@
                                          Text="{Binding EditTitle, UpdateSourceTrigger=PropertyChanged}" />
 
                                 <TextBlock Text="分类" FontSize="12" FontWeight="Medium"
-                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
                                            Margin="2,0,0,6" />
                                 <ComboBox Style="{StaticResource IOSComboBox}"
-                                          ItemsSource="{Binding Categories}"
-                                          DisplayMemberPath="Name"
+                                          ItemsSource="{Binding EditableCategories}"
                                           Text="{Binding EditCategory, UpdateSourceTrigger=PropertyChanged}"
                                           IsEditable="True"
                                           MinHeight="38" Margin="0,0,0,14" />
@@ -776,29 +907,32 @@
                                             FontSize="12" Padding="8,4"
                                             Click="InsertImageButton_Click" />
                                     <TextBlock Text="话术内容" FontSize="12" FontWeight="Medium"
-                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
                                                VerticalAlignment="Center" />
                                 </DockPanel>
 
-                                <Border Background="{StaticResource BgMainBrush}"
+                                <Border Background="{DynamicResource BgMainBrush}"
                                         CornerRadius="12" Padding="8">
                                     <RichTextBox x:Name="ContentEditor"
                                                  BorderThickness="0" Background="Transparent"
                                                  FontFamily="{StaticResource AppFont}" FontSize="13"
-                                                 Foreground="{StaticResource TextPrimaryBrush}"
-                                                 CaretBrush="{StaticResource PrimaryBrush}"
+                                                 Foreground="{DynamicResource TextPrimaryBrush}"
+                                                 CaretBrush="{DynamicResource PrimaryBrush}"
                                                  IsDocumentEnabled="True"
+                                                 AllowDrop="True"
                                                  MinHeight="150" MaxHeight="240"
                                                  VerticalScrollBarVisibility="Auto"
                                                  AcceptsTab="False"
                                                  SpellCheck.IsEnabled="False"
+                                                 PreviewDragOver="ContentEditor_PreviewDragOver"
+                                                 PreviewDrop="ContentEditor_PreviewDrop"
                                                  PreviewKeyDown="ContentEditor_PreviewKeyDown" />
                                 </Border>
 
                                 <StackPanel Orientation="Horizontal" Margin="2,10,0,0"
                                             VerticalAlignment="Center">
                                     <TextBlock Text="选中图片后：" FontSize="11"
-                                               Foreground="{StaticResource TextHintBrush}"
+                                               Foreground="{DynamicResource TextHintBrush}"
                                                VerticalAlignment="Center" />
                                     <Button x:Name="ImageUpButton" Content="↑ 前移" IsEnabled="False"
                                             Style="{StaticResource TintButton}"
@@ -811,11 +945,11 @@
                                     <Button x:Name="ImageDeleteButton" Content="删除图片" IsEnabled="False"
                                             Style="{StaticResource TintButton}"
                                             FontSize="11.5" Padding="8,4" Margin="2,0,0,0"
-                                            Foreground="{StaticResource DangerBrush}"
+                                            Foreground="{DynamicResource DangerBrush}"
                                             Click="DeleteImage_Click" />
                                     <TextBlock Text="· 截图 / 图片可直接 Ctrl+V"
                                                FontSize="11"
-                                               Foreground="{StaticResource TextHintBrush}"
+                                               Foreground="{DynamicResource TextHintBrush}"
                                                VerticalAlignment="Center"
                                                Margin="6,0,0,0" />
                                 </StackPanel>
@@ -833,8 +967,8 @@
                 <Border Background="#66000000" CornerRadius="16"
                         MouseLeftButtonDown="ClipboardOverlay_BackgroundClick" />
 
-                <Border Background="{StaticResource BgCardBrush}"
-                        CornerRadius="20" BorderBrush="{StaticResource BorderBrush}"
+                <Border Background="{DynamicResource BgCardBrush}"
+                        CornerRadius="20" BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="1"
                         MaxWidth="480" MaxHeight="600" Margin="20"
                         HorizontalAlignment="Stretch" VerticalAlignment="Center">
@@ -852,11 +986,11 @@
                             <Button DockPanel.Dock="Right" Content="清空"
                                     Style="{StaticResource TintButton}"
                                     FontSize="11.5" Padding="7,3"
-                                    Foreground="{StaticResource DangerBrush}"
+                                    Foreground="{DynamicResource DangerBrush}"
                                     Command="{Binding ClearClipboardCommand}" />
                             <TextBlock Text="{Binding ClipboardHistory.Count, StringFormat='最近 {0} 条 · 点击即可重新复制'}"
                                        FontSize="11.5"
-                                       Foreground="{StaticResource TextHintBrush}"
+                                       Foreground="{DynamicResource TextHintBrush}"
                                        VerticalAlignment="Center" />
                         </DockPanel>
 
@@ -864,17 +998,17 @@
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
                                         Visibility="{Binding ClipboardHistory.Count, Converter={StaticResource CountToVis}, ConverterParameter=Invert}">
                                 <Border Width="68" Height="68" CornerRadius="34"
-                                        Background="{StaticResource PrimaryLightBrush}"
+                                        Background="{DynamicResource PrimaryLightBrush}"
                                         HorizontalAlignment="Center">
                                     <TextBlock Text="&#xE77F;" FontFamily="{StaticResource IconFont}"
                                                FontSize="26"
-                                               Foreground="{StaticResource PrimaryBrush}"
+                                               Foreground="{DynamicResource PrimaryBrush}"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                                 <TextBlock Text="暂无剪切板记录" FontSize="15" FontWeight="SemiBold"
                                            HorizontalAlignment="Center" Margin="0,12,0,0" />
                                 <TextBlock Text="复制话术后会自动记录，图片一并保留"
-                                           FontSize="12" Foreground="{StaticResource TextHintBrush}"
+                                           FontSize="12" Foreground="{DynamicResource TextHintBrush}"
                                            HorizontalAlignment="Center" Margin="0,5,0,0" />
                             </StackPanel>
 
@@ -884,7 +1018,7 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type models:ClipboardEntry}">
                                             <Border Cursor="Hand"
-                                                    BorderBrush="{StaticResource DividerBrush}"
+                                                    BorderBrush="{DynamicResource DividerBrush}"
                                                     BorderThickness="0,0,0,1"
                                                     ToolTip="点击复制"
                                                     MouseLeftButtonUp="ClipboardItem_Click">
@@ -894,7 +1028,7 @@
                                                         <Style.Triggers>
                                                             <Trigger Property="IsMouseOver" Value="True">
                                                                 <Setter Property="Background"
-                                                                        Value="{StaticResource BgHoverBrush}" />
+                                                                        Value="{DynamicResource BgHoverBrush}" />
                                                             </Trigger>
                                                         </Style.Triggers>
                                                     </Style>
@@ -909,26 +1043,26 @@
                                                                MaxHeight="58"
                                                                TextTrimming="CharacterEllipsis"
                                                                FontSize="13"
-                                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}"
                                                                Margin="0,0,12,0" />
                                                     <StackPanel Grid.Column="1"
                                                                 VerticalAlignment="Top"
                                                                 Margin="0,1,0,0">
                                                         <Border HorizontalAlignment="Right"
-                                                                Background="{StaticResource PrimaryLightBrush}"
+                                                                Background="{DynamicResource PrimaryLightBrush}"
                                                                 CornerRadius="7" Padding="6,1"
                                                                 Margin="0,0,0,5"
                                                                 Visibility="{Binding ImageBadge, Converter={StaticResource StringToVis}}">
                                                             <TextBlock Text="{Binding ImageBadge}"
                                                                        FontSize="10.5" FontWeight="SemiBold"
-                                                                       Foreground="{StaticResource PrimaryBrush}" />
+                                                                       Foreground="{DynamicResource PrimaryBrush}" />
                                                         </Border>
                                                         <TextBlock Text="{Binding TimeText}"
                                                                    FontSize="10.5"
-                                                                   Foreground="{StaticResource TextHintBrush}"
+                                                                   Foreground="{DynamicResource TextHintBrush}"
                                                                    HorizontalAlignment="Right" />
                                                         <TextBlock Text="复制" FontSize="10.5"
-                                                                   Foreground="{StaticResource PrimaryBrush}"
+                                                                   Foreground="{DynamicResource PrimaryBrush}"
                                                                    HorizontalAlignment="Right"
                                                                    Margin="0,6,0,0" />
                                                     </StackPanel>
@@ -948,22 +1082,66 @@
                  ════════════════════════════════════════════════════════════ -->
             <Border Grid.RowSpan="5" Panel.ZIndex="20" Background="#4D000000"
                     Visibility="{Binding IsImporting, Converter={StaticResource BoolToVis}}">
-                <Border Background="{StaticResource BgCardBrush}" CornerRadius="16"
-                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                <Border Background="{DynamicResource BgCardBrush}" CornerRadius="16"
+                        BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
                         Padding="24,20" Width="320"
                         HorizontalAlignment="Center" VerticalAlignment="Center">
                     <StackPanel>
-                        <TextBlock Text="正在导入" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding BusyHeading}" FontSize="15" FontWeight="SemiBold" />
                         <TextBlock Text="{Binding ImportStatus}" FontSize="12"
-                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
                                    Margin="0,6,0,16" TextWrapping="Wrap" />
                         <ProgressBar IsIndeterminate="True" Height="4"
-                                     Background="{StaticResource BgInputBrush}"
-                                     Foreground="{StaticResource PrimaryBrush}"
+                                     Background="{DynamicResource BgInputBrush}"
+                                     Foreground="{DynamicResource PrimaryBrush}"
                                      BorderThickness="0" />
                     </StackPanel>
                 </Border>
             </Border>
+
+            <!-- ════════════════════════════════════════════════════════════
+                 HOVER PREVIEW POPUP (full content + image thumbnails)
+                 ════════════════════════════════════════════════════════════ -->
+            <Popup x:Name="ScriptPreviewPopup"
+                   AllowsTransparency="True"
+                   StaysOpen="False"
+                   IsHitTestVisible="False"
+                   Placement="Left"
+                   HorizontalOffset="-10"
+                   PopupAnimation="Fade">
+                <Border Background="{DynamicResource BgCardBrush}"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="14"
+                        Padding="14,12"
+                        MaxWidth="350"
+                        Margin="8">
+                    <Border.Effect>
+                        <DropShadowEffect Color="#000000" Opacity="0.14" BlurRadius="16" ShadowDepth="4" />
+                    </Border.Effect>
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,4">
+                            <Border x:Name="PreviewCategoryBadge" DockPanel.Dock="Right"
+                                    Background="{DynamicResource PrimaryLightBrush}"
+                                    CornerRadius="6" Padding="6,1" Margin="8,0,0,0"
+                                    VerticalAlignment="Center" Visibility="Collapsed">
+                                <TextBlock x:Name="PreviewCategoryText" FontSize="10.5"
+                                           Foreground="{DynamicResource PrimaryBrush}" />
+                            </Border>
+                            <TextBlock x:Name="PreviewTitleText" FontSize="13.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       TextWrapping="Wrap" MaxHeight="44"
+                                       TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                        <TextBlock x:Name="PreviewContentText" FontSize="12.5"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap" MaxHeight="160"
+                                   TextTrimming="CharacterEllipsis"
+                                   Margin="0,2,0,8" />
+                        <WrapPanel x:Name="PreviewImagesPanel" Visibility="Collapsed" />
+                    </StackPanel>
+                </Border>
+            </Popup>
 
             <!-- ════════════════════════════════════════════════════════════
                  TOAST

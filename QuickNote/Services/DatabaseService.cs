@@ -28,6 +28,9 @@ public class DatabaseService : IDisposable
     // rebuilt once on the next start instead of silently drifting.
     private const string SearchIndexVersion = "1";
 
+    // Bump if the stored-image normalization rules change.
+    private const string ImageSweepVersion = "1";
+
     /// <summary>File name of the SQLite database inside <see cref="AppDataDir"/>.</summary>
     public const string DatabaseFileName = "scripts.db";
 
@@ -42,18 +45,27 @@ public class DatabaseService : IDisposable
     /// </summary>
     public static string ImagesDir { get; } = Path.Combine(AppDataDir, "images");
 
+    /// <summary>Per-instance data directory (defaults to <see cref="AppDataDir"/>).</summary>
+    public string DataDirectory { get; }
+
+    /// <summary>Per-instance images directory (defaults to <see cref="ImagesDir"/>).</summary>
+    public string ImagesDirectory { get; }
+
     /// <summary>
     /// True when this SQLite build has FTS5 and the search index is usable.
     /// A build without it keeps working through the old substring scan.
     /// </summary>
     public bool FullTextSearchAvailable { get; private set; }
 
-    public DatabaseService()
+    public DatabaseService(string? dataDirectory = null)
     {
-        Directory.CreateDirectory(AppDataDir);
-        Directory.CreateDirectory(ImagesDir);
+        DataDirectory = string.IsNullOrWhiteSpace(dataDirectory) ? AppDataDir : dataDirectory;
+        ImagesDirectory = Path.Combine(DataDirectory, "images");
 
-        var dbPath = Path.Combine(AppDataDir, DatabaseFileName);
+        Directory.CreateDirectory(DataDirectory);
+        Directory.CreateDirectory(ImagesDirectory);
+
+        var dbPath = Path.Combine(DataDirectory, DatabaseFileName);
         _connection = new SqliteConnection($"Data Source={dbPath}");
         _connection.Open();
 
@@ -531,7 +543,7 @@ public class DatabaseService : IDisposable
         // target as complete, so a half-finished copy is never used.
         var targetImages = Path.Combine(targetDirectory, "images");
         Directory.CreateDirectory(targetImages);
-        foreach (var source in Directory.EnumerateFiles(ImagesDir))
+        foreach (var source in Directory.EnumerateFiles(ImagesDirectory))
         {
             var destination = Path.Combine(targetImages, Path.GetFileName(source));
             if (!File.Exists(destination))
@@ -575,7 +587,7 @@ public class DatabaseService : IDisposable
     /// </summary>
     public string? CreateSafetyBackup()
     {
-        var directory = Path.Combine(AppDataDir, "backups");
+        var directory = Path.Combine(DataDirectory, "backups");
         var target = Path.Combine(directory, $"scripts-{DateTime.Now:yyyyMMdd-HHmmss}.db");
 
         try
@@ -632,6 +644,14 @@ public class DatabaseService : IDisposable
     {
         using var cmd = CreateCommand();
         cmd.CommandText = $"SELECT Id, Title, Content, Category, ImagePaths, SortOrder, CreatedAt, UpdatedAt, Segments FROM Scripts {OrderBy}";
+        return ReadScripts(cmd);
+    }
+
+    public List<Script> GetScriptsByCategory(string category)
+    {
+        using var cmd = CreateCommand();
+        cmd.CommandText = $"SELECT Id, Title, Content, Category, ImagePaths, SortOrder, CreatedAt, UpdatedAt, Segments FROM Scripts WHERE Category = $cat {OrderBy}";
+        cmd.Parameters.AddWithValue("$cat", category);
         return ReadScripts(cmd);
     }
 
@@ -842,6 +862,60 @@ public class DatabaseService : IDisposable
         RemoveSearchRow(id);
     }
 
+    /// <summary>
+    /// Moves a batch of scripts to <paramref name="targetCategory"/> and updates
+    /// their FTS5 index rows in a single transaction.
+    /// </summary>
+    public int MoveScriptsToCategory(IReadOnlyList<long> ids, string targetCategory)
+    {
+        if (ids.Count == 0)
+            return 0;
+
+        var normalized = targetCategory.Trim();
+        if (normalized == "全部")
+            normalized = "";
+
+        var moved = 0;
+        RunInTransaction(() =>
+        {
+            foreach (var id in ids)
+            {
+                var script = GetScript(id);
+                if (script == null)
+                    continue;
+
+                using var cmd = CreateCommand();
+                cmd.CommandText = "UPDATE Scripts SET Category = $cat, UpdatedAt = $now WHERE Id = $id";
+                cmd.Parameters.AddWithValue("$cat", normalized);
+                cmd.Parameters.AddWithValue("$now", DateTime.Now.ToString("o"));
+                cmd.Parameters.AddWithValue("$id", id);
+                moved += cmd.ExecuteNonQuery();
+
+                WriteSearchRow(id, script.Title, script.Content, normalized);
+            }
+        });
+
+        return moved;
+    }
+
+    /// <summary>
+    /// Deletes a batch of scripts in one transaction while keeping image files
+    /// on disk so safety backups remain reversible.
+    /// </summary>
+    public int DeleteScriptsKeepingImages(IReadOnlyList<long> ids)
+    {
+        if (ids.Count == 0)
+            return 0;
+
+        RunInTransaction(() =>
+        {
+            foreach (var id in ids)
+                DeleteScriptKeepingImages(id);
+        });
+
+        return ids.Count;
+    }
+
     // ─── Categories ─────────────────────────────────────────────────────
 
     public List<string> GetAllCategories()
@@ -891,19 +965,26 @@ public class DatabaseService : IDisposable
     /// </summary>
     public void SaveCategoryMark(string name, string color, bool startsSection, bool hidden)
     {
-        using var cmd = CreateCommand();
-
         if (string.IsNullOrEmpty(color) && !startsSection && !hidden)
         {
-            // Only rows that carry nothing are dropped. A row whose only job is
-            // to hold a SortOrder must survive, or clearing a colour would
-            // silently re-sort that category back into alphabetical place.
-            cmd.CommandText = "DELETE FROM CategoryMeta WHERE Name = $name AND SortOrder IS NULL";
-            cmd.Parameters.AddWithValue("$name", name);
-            cmd.ExecuteNonQuery();
+            // First reset the mark columns so a row that survives because of
+            // SortOrder IS NOT NULL actually clears its colour/divider/hidden flags!
+            using (var reset = CreateCommand())
+            {
+                reset.CommandText = """
+                    UPDATE CategoryMeta
+                       SET Color = '', StartsSection = 0, Hidden = 0
+                     WHERE Name = $name;
+                    DELETE FROM CategoryMeta
+                     WHERE Name = $name AND SortOrder IS NULL;
+                    """;
+                reset.Parameters.AddWithValue("$name", name);
+                reset.ExecuteNonQuery();
+            }
             return;
         }
 
+        using var cmd = CreateCommand();
         cmd.CommandText = """
             INSERT INTO CategoryMeta (Name, Color, StartsSection, Hidden) VALUES ($name, $color, $section, $hidden)
             ON CONFLICT(Name) DO UPDATE SET Color = excluded.Color, StartsSection = excluded.StartsSection, Hidden = excluded.Hidden;
@@ -938,6 +1019,119 @@ public class DatabaseService : IDisposable
                 cmd.ExecuteNonQuery();
             }
         });
+    }
+
+    /// <summary>
+    /// Renames a category, or merges it into <paramref name="newName"/> when
+    /// that category already exists. Updates Scripts, CategoryMeta, and FTS5 in
+    /// one transaction. Returns the number of scripts updated.
+    /// </summary>
+    public int RenameOrMergeCategory(string oldName, string newName)
+    {
+        var trimmedNew = newName.Trim();
+        if (string.IsNullOrWhiteSpace(oldName) ||
+            string.IsNullOrWhiteSpace(trimmedNew) ||
+            trimmedNew == "全部" ||
+            string.Equals(oldName, trimmedNew, StringComparison.Ordinal))
+        {
+            return 0;
+        }
+
+        var affected = 0;
+        RunInTransaction(() =>
+        {
+            var rows = new List<(long Id, string Title, string Content)>();
+            using (var select = CreateCommand())
+            {
+                select.CommandText = "SELECT Id, Title, Content FROM Scripts WHERE Category = $old";
+                select.Parameters.AddWithValue("$old", oldName);
+                using var reader = select.ExecuteReader();
+                while (reader.Read())
+                    rows.Add((reader.GetInt64(0), reader.GetString(1), reader.GetString(2)));
+            }
+
+            using (var update = CreateCommand())
+            {
+                update.CommandText = "UPDATE Scripts SET Category = $new WHERE Category = $old";
+                update.Parameters.AddWithValue("$new", trimmedNew);
+                update.Parameters.AddWithValue("$old", oldName);
+                affected = update.ExecuteNonQuery();
+            }
+
+            foreach (var row in rows)
+                WriteSearchRow(row.Id, row.Title, row.Content, trimmedNew);
+
+            var targetMetaExists = ScalarLong(
+                "SELECT COUNT(*) FROM CategoryMeta WHERE Name = $new", ("$new", trimmedNew)) > 0;
+            if (targetMetaExists)
+            {
+                // Merge into existing target: preserve target's marks/order, remove old row.
+                using var del = CreateCommand();
+                del.CommandText = "DELETE FROM CategoryMeta WHERE Name = $old";
+                del.Parameters.AddWithValue("$old", oldName);
+                del.ExecuteNonQuery();
+            }
+            else
+            {
+                using var ren = CreateCommand();
+                ren.CommandText = "UPDATE CategoryMeta SET Name = $new WHERE Name = $old";
+                ren.Parameters.AddWithValue("$new", trimmedNew);
+                ren.Parameters.AddWithValue("$old", oldName);
+                ren.ExecuteNonQuery();
+            }
+        });
+
+        return affected;
+    }
+
+    /// <summary>
+    /// Deletes a category. When <paramref name="deleteScripts"/> is false, scripts
+    /// in this category become uncategorized (Category = ''); when true, the script
+    /// rows are deleted (keeping image files on disk so backups remain reversible).
+    /// </summary>
+    public int DeleteCategory(string name, bool deleteScripts)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name == "全部")
+            return 0;
+
+        var affected = 0;
+        RunInTransaction(() =>
+        {
+            var rows = new List<(long Id, string Title, string Content)>();
+            using (var select = CreateCommand())
+            {
+                select.CommandText = "SELECT Id, Title, Content FROM Scripts WHERE Category = $name";
+                select.Parameters.AddWithValue("$name", name);
+                using var reader = select.ExecuteReader();
+                while (reader.Read())
+                    rows.Add((reader.GetInt64(0), reader.GetString(1), reader.GetString(2)));
+            }
+
+            affected = rows.Count;
+
+            if (deleteScripts)
+            {
+                foreach (var row in rows)
+                    DeleteScriptKeepingImages(row.Id);
+            }
+            else if (rows.Count > 0)
+            {
+                using var update = CreateCommand();
+                update.CommandText = "UPDATE Scripts SET Category = '' WHERE Category = $name";
+                update.Parameters.AddWithValue("$name", name);
+                update.ExecuteNonQuery();
+
+                foreach (var row in rows)
+                    WriteSearchRow(row.Id, row.Title, row.Content, "");
+            }
+
+            using var delMeta = CreateCommand();
+            delMeta.CommandText = "DELETE FROM CategoryMeta WHERE Name = $name";
+            delMeta.Parameters.AddWithValue("$name", name);
+            delMeta.ExecuteNonQuery();
+        });
+
+        return affected;
     }
 
     // ─── Clipboard history ──────────────────────────────────────────────
@@ -1063,7 +1257,7 @@ public class DatabaseService : IDisposable
         }
 
         var fileName = $"{Guid.NewGuid()}{ImageNormalize.ExtensionOf(kind, sourcePath)}";
-        var destPath = Path.Combine(ImagesDir, fileName);
+        var destPath = Path.Combine(ImagesDirectory, fileName);
         File.Copy(sourcePath, destPath, overwrite: true);
         return fileName;
     }
@@ -1085,7 +1279,27 @@ public class DatabaseService : IDisposable
         }
 
         var fileName = $"{Guid.NewGuid()}{ImageNormalize.ExtensionOf(kind, originalExt)}";
-        File.WriteAllBytes(Path.Combine(ImagesDir, fileName), bytes);
+        File.WriteAllBytes(Path.Combine(ImagesDirectory, fileName), bytes);
+        return fileName;
+    }
+
+    /// <summary>
+    /// Store raw image bytes directly (used by .qnb archive import).
+    /// </summary>
+    public string StoreImageBytes(byte[] bytes, string originalExt)
+    {
+        var kind = ImageNormalize.Detect(Head(bytes));
+
+        if (ImageNormalize.NeedsPng(kind))
+        {
+            using var input = new MemoryStream(bytes);
+            var converted = StoreAsPng(input);
+            if (converted != null)
+                return converted;
+        }
+
+        var fileName = $"{Guid.NewGuid()}{ImageNormalize.ExtensionOf(kind, originalExt)}";
+        File.WriteAllBytes(Path.Combine(ImagesDirectory, fileName), bytes);
         return fileName;
     }
 
@@ -1106,7 +1320,7 @@ public class DatabaseService : IDisposable
     private string? StoreAsPng(string sourcePath)
     {
         var fileName = $"{Guid.NewGuid()}.png";
-        var destPath = Path.Combine(ImagesDir, fileName);
+        var destPath = Path.Combine(ImagesDirectory, fileName);
 
         if (TryWritePng(sourcePath, destPath))
             return fileName;
@@ -1118,7 +1332,7 @@ public class DatabaseService : IDisposable
     private string? StoreAsPng(Stream input)
     {
         var fileName = $"{Guid.NewGuid()}.png";
-        var destPath = Path.Combine(ImagesDir, fileName);
+        var destPath = Path.Combine(ImagesDirectory, fileName);
 
         try
         {
@@ -1179,6 +1393,10 @@ public class DatabaseService : IDisposable
     // trip, and the caller runs this on the UI thread between keystrokes.
     private Queue<string>? _sweepQueue;
 
+    public bool HasCompletedImageSweep() => GetMeta("image_sweep") == ImageSweepVersion;
+
+    public void MarkImageSweepCompleted() => SetMeta("image_sweep", ImageSweepVersion);
+
     /// <summary>
     /// Look at up to <paramref name="files"/> stored images: rewrite WebP as
     /// PNG, and give a file whose name lies about its format (a .png holding
@@ -1201,11 +1419,11 @@ public class DatabaseService : IDisposable
         return _sweepQueue.Count == 0;
     }
 
-    private static string[] ListImages()
+    private string[] ListImages()
     {
         try
         {
-            return Directory.GetFiles(ImagesDir);
+            return Directory.GetFiles(ImagesDirectory);
         }
         catch (Exception)
         {
@@ -1232,7 +1450,7 @@ public class DatabaseService : IDisposable
             // gone - otherwise a failed delete would leave the sweep converting
             // the same WebP into a second PNG on every start.
             var keepsName = name.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
-            var target = keepsName ? path : Path.Combine(ImagesDir, $"{Guid.NewGuid()}.png");
+            var target = keepsName ? path : Path.Combine(ImagesDirectory, $"{Guid.NewGuid()}.png");
 
             if (!TryWritePng(path, target))
                 return false;
@@ -1268,7 +1486,7 @@ public class DatabaseService : IDisposable
             var target = Path.ChangeExtension(name, null) + ImageNormalize.ExtensionOf(kind);
             try
             {
-                File.Move(path, Path.Combine(ImagesDir, target));
+                File.Move(path, Path.Combine(ImagesDirectory, target));
             }
             catch (Exception)
             {
@@ -1306,6 +1524,11 @@ public class DatabaseService : IDisposable
     }
 
     /// <summary>
+    /// Get full path for a stored image filename on this instance.
+    /// </summary>
+    public string ResolveImagePath(string fileName) => Path.Combine(ImagesDirectory, fileName);
+
+    /// <summary>
     /// Get full path for a stored image filename.
     /// </summary>
     public static string GetImagePath(string fileName)
@@ -1318,7 +1541,7 @@ public class DatabaseService : IDisposable
     /// </summary>
     public void RemoveImage(string fileName)
     {
-        var path = Path.Combine(ImagesDir, fileName);
+        var path = Path.Combine(ImagesDirectory, fileName);
         try
         {
             if (File.Exists(path)) File.Delete(path);
@@ -1381,7 +1604,7 @@ public class DatabaseService : IDisposable
     /// The category marks to carry into an export. Rows that hold nothing are
     /// skipped, so an untouched database still writes a clean file.
     /// </summary>
-    private List<ExportCategory> ExportCategories()
+    public List<ExportCategory> ExportCategories()
     {
         var list = new List<ExportCategory>();
 
@@ -1416,7 +1639,7 @@ public class DatabaseService : IDisposable
     /// already marked: each column is only filled when the local row is empty.
     /// A fresh machine gets everything, an established one keeps its colours.
     /// </summary>
-    private void ImportCategories(IReadOnlyList<ExportCategory> categories)
+    public void ImportCategories(IReadOnlyList<ExportCategory> categories)
     {
         using var cmd = CreateCommand();
         cmd.CommandText = """

@@ -26,6 +26,12 @@ public class Script : INotifyPropertyChanged
         set { _id = value; OnPropertyChanged(); }
     }
 
+    private List<string>? _cachedImageFileNames;
+    private List<ContentSegment>? _cachedSegmentsList;
+    private string? _cachedPreview;
+
+    private static readonly Regex WhitespaceRegex = new(@"\s+", RegexOptions.Compiled);
+
     public string Title
     {
         get => _title;
@@ -35,7 +41,14 @@ public class Script : INotifyPropertyChanged
     public string Content
     {
         get => _content;
-        set { _content = value; OnPropertyChanged(); OnPropertyChanged(nameof(Preview)); }
+        set
+        {
+            _content = value;
+            _cachedPreview = null;
+            _cachedSegmentsList = null;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(Preview));
+        }
     }
 
     public string Category
@@ -50,7 +63,15 @@ public class Script : INotifyPropertyChanged
     public string ImagePaths
     {
         get => _imagePaths;
-        set { _imagePaths = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasImages)); OnPropertyChanged(nameof(ImageFileNames)); }
+        set
+        {
+            _imagePaths = value;
+            _cachedImageFileNames = null;
+            _cachedSegmentsList = null;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasImages));
+            OnPropertyChanged(nameof(ImageFileNames));
+        }
     }
 
     /// <summary>
@@ -59,7 +80,12 @@ public class Script : INotifyPropertyChanged
     public string Segments
     {
         get => _segments;
-        set { _segments = value ?? ""; OnPropertyChanged(); }
+        set
+        {
+            _segments = value ?? "";
+            _cachedSegmentsList = null;
+            OnPropertyChanged();
+        }
     }
 
     public int SortOrder
@@ -93,16 +119,23 @@ public class Script : INotifyPropertyChanged
     {
         get
         {
+            if (_cachedImageFileNames != null)
+                return _cachedImageFileNames;
+
             if (string.IsNullOrWhiteSpace(_imagePaths) || _imagePaths == "[]")
-                return [];
+            {
+                _cachedImageFileNames = [];
+                return _cachedImageFileNames;
+            }
             try
             {
-                return System.Text.Json.JsonSerializer.Deserialize<List<string>>(_imagePaths) ?? [];
+                _cachedImageFileNames = System.Text.Json.JsonSerializer.Deserialize<List<string>>(_imagePaths) ?? [];
             }
             catch
             {
-                return [];
+                _cachedImageFileNames = [];
             }
+            return _cachedImageFileNames;
         }
     }
 
@@ -115,13 +148,19 @@ public class Script : INotifyPropertyChanged
     {
         get
         {
+            if (_cachedSegmentsList != null)
+                return _cachedSegmentsList;
+
             if (!string.IsNullOrWhiteSpace(_segments))
             {
                 try
                 {
                     var parsed = System.Text.Json.JsonSerializer.Deserialize<List<ContentSegment>>(_segments);
                     if (parsed is { Count: > 0 })
-                        return parsed;
+                    {
+                        _cachedSegmentsList = parsed;
+                        return _cachedSegmentsList;
+                    }
                 }
                 catch
                 {
@@ -134,7 +173,8 @@ public class Script : INotifyPropertyChanged
                 fallback.Add(ContentSegment.Text(_content.Trim()));
             foreach (var name in ImageFileNames)
                 fallback.Add(ContentSegment.Image(name));
-            return fallback;
+            _cachedSegmentsList = fallback;
+            return _cachedSegmentsList;
         }
     }
 
@@ -146,10 +186,18 @@ public class Script : INotifyPropertyChanged
     {
         get
         {
-            if (string.IsNullOrWhiteSpace(_content)) return "";
+            if (_cachedPreview != null)
+                return _cachedPreview;
+
+            if (string.IsNullOrWhiteSpace(_content))
+            {
+                _cachedPreview = "";
+                return _cachedPreview;
+            }
             // Collapse newlines and runs of whitespace so the single-line row never wraps.
-            var text = Regex.Replace(_content.Trim(), @"\s+", " ");
-            return text.Length <= 120 ? text : text[..117] + "...";
+            var text = WhitespaceRegex.Replace(_content.Trim(), " ");
+            _cachedPreview = text.Length <= 120 ? text : text[..117] + "...";
+            return _cachedPreview;
         }
     }
 
@@ -158,6 +206,34 @@ public class Script : INotifyPropertyChanged
     /// </summary>
     [JsonIgnore]
     public string CopyText => _content;
+
+    private bool _isBatchSelected;
+    /// <summary>UI-only selection flag while batch mode is active.</summary>
+    [JsonIgnore]
+    public bool IsBatchSelected
+    {
+        get => _isBatchSelected;
+        set
+        {
+            if (_isBatchSelected == value) return;
+            _isBatchSelected = value;
+            OnPropertyChanged();
+        }
+    }
+
+    private bool _isKeyboardActive;
+    /// <summary>UI-only highlight flag for keyboard up/down navigation.</summary>
+    [JsonIgnore]
+    public bool IsKeyboardActive
+    {
+        get => _isKeyboardActive;
+        set
+        {
+            if (_isKeyboardActive == value) return;
+            _isKeyboardActive = value;
+            OnPropertyChanged();
+        }
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

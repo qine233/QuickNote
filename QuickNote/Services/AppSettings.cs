@@ -63,6 +63,18 @@ public class AppSettings
     /// </summary>
     public string? PendingImport { get; set; }
 
+    /// <summary>Global hotkey to toggle QuickNote (e.g. "Alt+Q", empty to disable).</summary>
+    public string GlobalHotkey { get; set; } = "Alt+Q";
+
+    /// <summary>Automatically hide/retract window after copying via Enter key.</summary>
+    public bool AutoHideAfterCopy { get; set; }
+
+    /// <summary>Visual theme: "Light" or "Dark".</summary>
+    public string ThemeMode { get; set; } = "Light";
+
+    /// <summary>List readability density: "Compact", "Standard", or "Comfortable".</summary>
+    public string DensityMode { get; set; } = "Standard";
+
     /// <summary>
     /// Per-user folder holding this file. Never follows the data directory,
     /// which may be shared with other Windows accounts.

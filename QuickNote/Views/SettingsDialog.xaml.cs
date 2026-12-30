@@ -21,9 +21,41 @@ public partial class SettingsDialog : Window
 
     public string? SelectedCustomDirectory { get; private set; }
 
+    public string SelectedGlobalHotkey { get; private set; } = "Alt+Q";
+
+    public bool SelectedAutoHideAfterCopy { get; private set; }
+
+    public bool SelectedStartWithWindows { get; private set; }
+
+    public string SelectedThemeMode { get; private set; } = "Light";
+
+    public string SelectedDensityMode { get; private set; } = "Standard";
+
     public SettingsDialog(AppSettings settings, string currentDirectory)
     {
         InitializeComponent();
+
+        HotkeyBox.Text = settings.GlobalHotkey ?? "";
+        AutoHideCheckBox.IsChecked = settings.AutoHideAfterCopy;
+        StartWithWindowsCheckBox.IsChecked = StartupService.IsEnabled();
+
+        if (string.Equals(settings.ThemeMode, "Dark", StringComparison.OrdinalIgnoreCase))
+            ThemeDarkRadio.IsChecked = true;
+        else
+            ThemeLightRadio.IsChecked = true;
+
+        switch ((settings.DensityMode ?? "Standard").Trim().ToLowerInvariant())
+        {
+            case "compact":
+                DensityCompactRadio.IsChecked = true;
+                break;
+            case "comfortable":
+                DensityComfortableRadio.IsChecked = true;
+                break;
+            default:
+                DensityStandardRadio.IsChecked = true;
+                break;
+        }
 
         UserPathText.Text = DataLocation.CurrentUserDirectory;
         CustomPathBox.Text = settings.CustomDataDirectory ?? string.Empty;
@@ -210,6 +242,32 @@ public partial class SettingsDialog : Window
 
     private void Ok_Click(object sender, RoutedEventArgs e)
     {
+        var hotkeyInput = HotkeyBox.Text.Trim();
+        if (hotkeyInput.Length > 0)
+        {
+            if (!GlobalHotkeyService.TryParseHotkey(hotkeyInput, out _, out _, out var normalized))
+            {
+                MessageBox.Show(this,
+                    $"无法识别快捷键「{hotkeyInput}」，请使用例如 Alt+Q、Ctrl+Shift+V、Ctrl+Alt+Space 的格式（或留空禁用）。",
+                    "快捷键格式不正确", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            SelectedGlobalHotkey = normalized;
+        }
+        else
+        {
+            SelectedGlobalHotkey = "";
+        }
+
+        SelectedAutoHideAfterCopy = AutoHideCheckBox.IsChecked == true;
+        SelectedStartWithWindows = StartWithWindowsCheckBox.IsChecked == true;
+        SelectedThemeMode = ThemeDarkRadio.IsChecked == true ? "Dark" : "Light";
+        SelectedDensityMode = DensityCompactRadio.IsChecked == true
+            ? "Compact"
+            : DensityComfortableRadio.IsChecked == true
+                ? "Comfortable"
+                : "Standard";
+
         if (ScopeAll.IsChecked == true)
         {
             SelectedScope = DataScope.AllUsers;
